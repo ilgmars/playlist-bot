@@ -15,9 +15,12 @@ logging.basicConfig(
 def main():
     """Run either the Discord bot, the web server, or both."""
     if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
-        logging.info("Usage: python -m playlistbot (set ROLE=web|bot|all)")
+        logging.info(
+            "Usage: python -m playlistbot (set ROLE=web|bot|all; "
+            "default all with DISCORD_TOKEN, else web)"
+        )
         return
-    role = os.environ.get("ROLE", "web")
+    role = os.environ.get("ROLE") or ("all" if os.environ.get("DISCORD_TOKEN") else "web")
 
     if role == "bot":
         token = os.environ.get("DISCORD_TOKEN")
