@@ -19,7 +19,6 @@ FROM deps AS test
 RUN pip install --no-cache-dir ".[dev]" "bandit[toml]"
 COPY tests ./tests
 COPY install.sh ./
-COPY deploy ./deploy
 
 FROM base AS runtime
 COPY --from=deps /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages

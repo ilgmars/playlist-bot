@@ -12,6 +12,14 @@ logging.basicConfig(
 )
 
 
+def _run_web():
+    import uvicorn
+
+    host = os.environ.get("WEB_HOST", "0.0.0.0")  # nosec B104 - containers must accept external traffic
+    port = int(os.environ.get("WEB_PORT", "8000"))
+    uvicorn.run("playlistbot.web:app", host=host, port=port, log_level="info")
+
+
 def main():
     """Run either the Discord bot, the web server, or both."""
     if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
@@ -31,18 +39,9 @@ def main():
 
         run_bot(token)
     elif role == "web":
-        import uvicorn
-
-        host = os.environ.get("WEB_HOST", "0.0.0.0")  # nosec B104 - containers must accept external traffic
-        port = int(os.environ.get("WEB_PORT", "8000"))
-        uvicorn.run("playlistbot.web:app", host=host, port=port, log_level="info")
+        _run_web()
     elif role == "all":
         import multiprocessing
-
-        import uvicorn
-
-        def run_web():
-            uvicorn.run("playlistbot.web:app", host="0.0.0.0", port=8000, log_level="info")  # nosec B104 - container bind
 
         token = os.environ.get("DISCORD_TOKEN")
         if not token:
@@ -51,7 +50,7 @@ def main():
 
         from .bot import run_bot
 
-        p = multiprocessing.Process(target=run_web)
+        p = multiprocessing.Process(target=_run_web)
         p.start()
         run_bot(token)
     else:

@@ -33,11 +33,6 @@ from .db import (
     toggle_vote,
     update_song_metadata,
 )
-from .keycloak import (
-    build_keycloak_auth_url,
-    exchange_keycloak_code,
-    is_keycloak_configured,
-)
 from .link_parser import extract_links
 from .models import SongLink
 from .playlist import build_platform_playlists, generate_m3u
@@ -235,7 +230,6 @@ async def index(
             "active_channel": channel_id or "",
             "active_guild": guild_id or "",
             "user": user,
-            "keycloak_enabled": is_keycloak_configured(),
         },
     )
 
@@ -485,45 +479,6 @@ async def auth_discord_callback(
     return _login_response(user)
 
 
-@app.get("/auth/keycloak")
-async def auth_keycloak(request: Request):
-    """Redirect the user to the Keycloak custom realm OIDC authorization screen."""
-    if not is_keycloak_configured():
-        return JSONResponse(
-            {"error": "KEYCLOAK_ISSUER_URL and KEYCLOAK_CLIENT_ID are not configured"},
-            status_code=503,
-        )
-    redirect_uri = os.environ.get(
-        "KEYCLOAK_REDIRECT_URI",
-        str(request.url_for("auth_keycloak_callback")),
-    )
-    state_val = secrets.token_urlsafe(24)
-    resp = RedirectResponse(build_keycloak_auth_url(redirect_uri, state_val), status_code=302)
-    _set_cookie(resp, STATE_COOKIE, state_val, max_age=600)
-    return resp
-
-
-@app.get("/auth/keycloak/callback")
-async def auth_keycloak_callback(
-    request: Request,
-    code: str | None = None,
-    state: str | None = None,
-):
-    """Handle Keycloak OIDC callback, map realm roles & guilds, and set session cookie."""
-    expected_state = request.cookies.get(STATE_COOKIE)
-    if not code or not state or not expected_state or state != expected_state:
-        return JSONResponse({"error": "Invalid OIDC state or missing code"}, status_code=400)
-    redirect_uri = os.environ.get(
-        "KEYCLOAK_REDIRECT_URI",
-        str(request.url_for("auth_keycloak_callback")),
-    )
-    user = await exchange_keycloak_code(code, redirect_uri)
-    if not user:
-        return JSONResponse({"error": "Keycloak OIDC exchange failed"}, status_code=502)
-    return _login_response(user)
-
-
-@app.get("/auth/logout")
 @app.post("/auth/logout")
 async def auth_logout():
     """Clear the Discord session cookie and redirect to the dashboard."""

@@ -273,8 +273,6 @@ def _bot_admin_ids() -> set[str]:
 def _is_global_admin(user: dict[str, Any] | None) -> bool:
     if not user or not user.get("id"):
         return False
-    if user.get("is_admin") is True:
-        return True
     return str(user["id"]) in _bot_admin_ids()
 
 
@@ -284,16 +282,12 @@ async def get_user_guild_ids(user: dict[str, Any] | None) -> set[str] | None:
         return set()
     if _is_global_admin(user):
         return None
-    uid = str(user["id"])
-    gids = set(user.get("guilds") or []) | set(user.get("manage_guilds") or [])
     async with get_db() as db:
         rows = await db.execute_fetchall(
             "SELECT guild_id FROM user_guilds WHERE user_id = ?",
-            (uid,),
+            (str(user["id"]),),
         )
-        for r in rows:
-            gids.add(str(r["guild_id"]))
-    return gids
+    return {str(r["guild_id"]) for r in rows}
 
 
 async def can_user_view_guild(user: dict[str, Any] | None, guild_id: str) -> bool:
@@ -313,8 +307,6 @@ async def can_user_manage_guild(user: dict[str, Any] | None, guild_id: str) -> b
     uid = str(user["id"])
     if not guild_id:
         return False
-    if guild_id in (user.get("manage_guilds") or []):
-        return True
     async with get_db() as db:
         rows = await db.execute_fetchall(
             "SELECT can_manage FROM user_guilds WHERE user_id = ? AND guild_id = ?",
@@ -373,12 +365,10 @@ async def list_servers(user: dict[str, Any] | None = None) -> list[dict[str, Any
     by_id, member_gids = _merge_server_rows(srv_rows, song_guilds, ug_rows)
     if user and uid:
         is_bot_admin = _is_global_admin(user)
-        explicit_manage = set(user.get("manage_guilds") or [])
-        member_gids |= explicit_manage | set(user.get("guilds") or [])
-        for gid, entry in by_id.items():
-            if not entry.get("can_manage") and (is_bot_admin or gid in explicit_manage):
+        if is_bot_admin:
+            for entry in by_id.values():
                 entry["can_manage"] = True
-        if not is_bot_admin:
+        else:
             return [v for k, v in by_id.items() if k in member_gids]
     return list(by_id.values())
 

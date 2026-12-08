@@ -114,7 +114,9 @@
             <img src="{{ user.avatar_url }}" alt="" class="user-avatar" width="20" height="20">
             {% endif %}
             <span class="user-name">{{ user.username }}</span>
-            <a href="/auth/logout" class="logout-btn" title="Sign out">Sign out</a>
+            <form method="post" action="/auth/logout" class="logout-form">
+              <button type="submit" class="logout-btn" title="Sign out">Sign out</button>
+            </form>
           </div>
           {% else %}
           <a href="/auth/discord" class="discord-login-btn" id="discord-login-btn">
@@ -123,11 +125,6 @@
             </svg>
             <span>Log in with Discord</span>
           </a>
-          {% if keycloak_enabled %}
-          <a href="/auth/keycloak" class="keycloak-login-btn" id="keycloak-login-btn" title="Sign in with Keycloak SSO (playlist-bot realm)">
-            <span>Keycloak SSO</span>
-          </a>
-          {% endif %}
           {% endif %}
           <a href="/api/export.m3u" class="export-btn" id="export-m3u-btn" download="playlist.m3u">Export .m3u</a>
           <div class="status-dot" id="status-dot">
@@ -308,7 +305,7 @@
       <section class="deploy-strip" aria-labelledby="deploy-heading">
         <div class="deploy-strip-left">
           <h3 id="deploy-heading" class="deploy-strip-title">Deploy with Docker</h3>
-          <p class="deploy-strip-sub">Interactive wizard for Discord Bot, Cloudflare Tunnel &amp; Keycloak Custom Realm (<code>playlist-bot</code>).</p>
+          <p class="deploy-strip-sub">Interactive wizard for the Discord bot, Discord login and Cloudflare Tunnel.</p>
         </div>
         <div class="deploy-cmd-box">
           <code id="install-curl-cmd">curl -fsSL https://raw.githubusercontent.com/ilgmars/playlist-bot/main/install.sh | bash</code>

@@ -33,8 +33,8 @@ usage() {
   cat <<'EOF'
 Usage: install.sh [OPTIONS]
 
-Installer for Discord Playlist Bot (Discord OAuth2, Cloudflare Tunnel,
-and Keycloak OIDC with the 'playlist-bot' realm).
+Installer for Discord Playlist Bot (Discord bot, Discord OAuth2 login,
+Cloudflare Tunnel).
 
 Quick install:
   curl -fsSL https://raw.githubusercontent.com/ilgmars/playlist-bot/main/install.sh | bash
@@ -197,7 +197,7 @@ if [[ -z "$ENV_FILE" ]]; then
   ENV_FILE="${INSTALL_DIR}/.env"
 fi
 
-section "1/5 Public URL & Port"
+section "1/4 Public URL & Port"
 guide_box "Set the public URL where the dashboard will be reachable (for example via
 Cloudflare Tunnel: https://music.example.com), or keep http://localhost:8000 for local use."
 
@@ -207,7 +207,7 @@ prompt_val PUBLIC_URL "Public dashboard URL" "http://localhost:8000"
 PUBLIC_URL="${PUBLIC_URL%/}"
 prompt_val WEB_BIND_PORT "Local host port to bind web dashboard" "8000"
 
-section "2/5 Discord Bot & OAuth2"
+section "2/4 Discord Bot & OAuth2"
 guide_box "Discord setup guide:
   1. Open https://discord.com/developers/applications -> New Application.
   2. Bot tab:
@@ -226,7 +226,7 @@ prompt_val BOT_ADMIN_IDS "Global Bot Admin Discord User IDs (comma-separated)" "
 prompt_val DISCORD_CHANNEL_IDS "Default Discord Channel IDs (optional)" ""
 DISCORD_REDIRECT_URI="${DISCORD_REDIRECT_URI:-${PUBLIC_URL}/auth/discord/callback}"
 
-section "3/5 Cloudflare Tunnel (cloudflared)"
+section "3/4 Cloudflare Tunnel (cloudflared)"
 guide_box "Cloudflare Tunnel setup guide:
   1. Open https://one.dash.cloudflare.com/ -> Networks -> Tunnels -> Create a tunnel.
   2. Choose Cloudflared, name the tunnel 'playlist-bot', and copy the token ('eyJh...')
@@ -241,52 +241,7 @@ if [[ "$ENABLE_CLOUDFLARE_TUNNEL" == "y" ]]; then
   prompt_secret CF_TUNNEL_TOKEN "Cloudflare Tunnel Token (CF_TUNNEL_TOKEN)" ""
 fi
 
-section "4/5 User Authentication & Keycloak Realm (playlist-bot)"
-guide_box "Authentication modes:
-  - discord: Direct Discord OAuth2 login.
-  - keycloak: Keycloak OIDC using deploy/keycloak/playlist-bot-realm.json
-    (realm 'playlist-bot', roles 'playlist-admin' & 'playlist-member',
-    client 'playlist-bot-web', and Discord identity provider broker).
-  - both: Enable both Discord OAuth2 and Keycloak SSO."
-
-prompt_val AUTH_MODE "Authentication mode [discord / keycloak / both]" "both"
-KEYCLOAK_REALM="${KEYCLOAK_REALM:-playlist-bot}"
-KEYCLOAK_CLIENT_ID="${KEYCLOAK_CLIENT_ID:-}"
-KEYCLOAK_CLIENT_SECRET="${KEYCLOAK_CLIENT_SECRET:-}"
-KEYCLOAK_ISSUER_URL="${KEYCLOAK_ISSUER_URL:-}"
-KEYCLOAK_INTERNAL_ISSUER_URL="${KEYCLOAK_INTERNAL_ISSUER_URL:-}"
-KEYCLOAK_REDIRECT_URI="${KEYCLOAK_REDIRECT_URI:-}"
-KEYCLOAK_ADMIN_USER="${KEYCLOAK_ADMIN_USER:-admin}"
-KEYCLOAK_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD:-}"
-KEYCLOAK_BIND_PORT="${KEYCLOAK_BIND_PORT:-8081}"
-KEYCLOAK_MODE="${KEYCLOAK_MODE:-none}"
-
-if [[ "$AUTH_MODE" == "keycloak" || "$AUTH_MODE" == "both" ]]; then
-  prompt_val KEYCLOAK_MODE "Keycloak deployment [bundled / external]" "bundled"
-  prompt_val KEYCLOAK_REALM "Keycloak realm name" "playlist-bot"
-  prompt_val KEYCLOAK_CLIENT_ID "Keycloak OIDC Client ID" "playlist-bot-web"
-  DEFAULT_KC_SECRET="$(generate_hex_secret)"
-  prompt_secret KEYCLOAK_CLIENT_SECRET "Keycloak OIDC Client Secret" "$DEFAULT_KC_SECRET"
-  KEYCLOAK_REDIRECT_URI="${PUBLIC_URL}/auth/keycloak/callback"
-
-  if [[ "$KEYCLOAK_MODE" == "bundled" ]]; then
-    prompt_val KEYCLOAK_BIND_PORT "Local port for bundled Keycloak HTTP console" "8081"
-    prompt_val KEYCLOAK_ADMIN_USER "Bundled Keycloak bootstrap admin username" "admin"
-    DEFAULT_KC_ADMIN_PW="$(generate_hex_secret | cut -c1-20)"
-    prompt_secret KEYCLOAK_ADMIN_PASSWORD "Bundled Keycloak bootstrap admin password" "$DEFAULT_KC_ADMIN_PW"
-    prompt_val KEYCLOAK_ISSUER_URL "Public Keycloak Realm Issuer URL" "http://localhost:${KEYCLOAK_BIND_PORT}/realms/${KEYCLOAK_REALM}"
-    KEYCLOAK_INTERNAL_ISSUER_URL="http://keycloak:8080/realms/${KEYCLOAK_REALM}"
-  else
-    guide_box "External Keycloak setup:
-  1. In Keycloak Admin Console -> Create realm -> import deploy/keycloak/playlist-bot-realm.json.
-  2. Clients -> playlist-bot-web -> Credentials -> copy Client Secret.
-  3. Identity Providers -> discord -> set Discord Client ID & Secret."
-    prompt_val KEYCLOAK_ISSUER_URL "External Keycloak Realm Issuer URL (e.g. https://sso.example.com/realms/playlist-bot)" ""
-    KEYCLOAK_INTERNAL_ISSUER_URL="$KEYCLOAK_ISSUER_URL"
-  fi
-fi
-
-section "5/5 Optional Spotify & YouTube API Sync"
+section "4/4 Optional Spotify & YouTube API Sync"
 guide_box "Optional API credentials for writing to dedicated Spotify/YouTube account playlists:
   - Spotify: https://developer.spotify.com/dashboard
   - YouTube: https://console.cloud.google.com/apis/library/youtube.googleapis.com"
@@ -333,17 +288,6 @@ BOT_ADMIN_IDS=${BOT_ADMIN_IDS}
 
 CF_TUNNEL_TOKEN=${CF_TUNNEL_TOKEN}
 
-KEYCLOAK_REALM=${KEYCLOAK_REALM}
-KEYCLOAK_ISSUER_URL=${KEYCLOAK_ISSUER_URL}
-KEYCLOAK_INTERNAL_ISSUER_URL=${KEYCLOAK_INTERNAL_ISSUER_URL}
-KEYCLOAK_CLIENT_ID=${KEYCLOAK_CLIENT_ID}
-KEYCLOAK_CLIENT_SECRET=${KEYCLOAK_CLIENT_SECRET}
-KEYCLOAK_REDIRECT_URI=${KEYCLOAK_REDIRECT_URI}
-KEYCLOAK_ADMIN_ROLE=playlist-admin
-KEYCLOAK_BIND_PORT=${KEYCLOAK_BIND_PORT}
-KEYCLOAK_ADMIN_USER=${KEYCLOAK_ADMIN_USER}
-KEYCLOAK_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD}
-
 SPOTIFY_CLIENT_ID=${SPOTIFY_CLIENT_ID}
 SPOTIFY_CLIENT_SECRET=${SPOTIFY_CLIENT_SECRET}
 SPOTIFY_REFRESH_TOKEN=${SPOTIFY_REFRESH_TOKEN}
@@ -358,14 +302,10 @@ COMPOSE_PROFILES=()
 if [[ "$ENABLE_CLOUDFLARE_TUNNEL" == "y" && -n "$CF_TUNNEL_TOKEN" ]]; then
   COMPOSE_PROFILES+=(--profile cloudflared)
 fi
-if [[ "$KEYCLOAK_MODE" == "bundled" ]]; then
-  COMPOSE_PROFILES+=(--profile keycloak)
-fi
 
 section "Summary"
 printf "  * Environment file : %s (mode 0600)\n" "$ENV_FILE"
 printf "  * Public URL       : %s\n" "$PUBLIC_URL"
-printf "  * Auth Mode        : %s (Keycloak mode: %s)\n" "$AUTH_MODE" "$KEYCLOAK_MODE"
 printf "  * Cloudflare Tunnel: %s\n" "$ENABLE_CLOUDFLARE_TUNNEL"
 printf "  * Compose Command  : docker compose %s up -d --build\n" "${COMPOSE_PROFILES[*]:-}"
 
