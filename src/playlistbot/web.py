@@ -117,6 +117,19 @@ def _decode_session(cookie_val: str | None) -> dict[str, Any] | None:
         return None
 
 
+def _set_cookie(resp: Response, name: str, value: str, max_age: int) -> None:
+    # Behind a TLS-terminating tunnel the app only sees http, so PUBLIC_URL decides.
+    secure = os.environ.get("PUBLIC_URL", "").startswith("https://")
+    resp.set_cookie(name, value, httponly=True, max_age=max_age, samesite="lax", secure=secure)
+
+
+def _login_response(user: dict[str, Any]) -> RedirectResponse:
+    resp = RedirectResponse("/", status_code=302)
+    resp.delete_cookie(STATE_COOKIE)
+    _set_cookie(resp, SESSION_COOKIE, _encode_session(user), max_age=SESSION_MAX_AGE)
+    return resp
+
+
 def _get_current_user(request: Request) -> dict[str, Any] | None:
     return _decode_session(request.cookies.get(SESSION_COOKIE))
 
@@ -391,7 +404,7 @@ async def auth_discord(request: Request):
         }
     )
     resp = RedirectResponse(f"https://discord.com/api/oauth2/authorize?{params}", status_code=302)
-    resp.set_cookie(STATE_COOKIE, state_val, httponly=True, max_age=600, samesite="lax")
+    _set_cookie(resp, STATE_COOKIE, state_val, max_age=600)
     return resp
 
 
@@ -470,16 +483,7 @@ async def auth_discord_callback(
     user = await _exchange_discord_code(code, redirect_uri)
     if not user:
         return JSONResponse({"error": "Discord OAuth2 exchange failed"}, status_code=502)
-    resp = RedirectResponse("/", status_code=302)
-    resp.delete_cookie(STATE_COOKIE)
-    resp.set_cookie(
-        SESSION_COOKIE,
-        _encode_session(user),
-        httponly=True,
-        max_age=SESSION_MAX_AGE,
-        samesite="lax",
-    )
-    return resp
+    return _login_response(user)
 
 
 @app.get("/auth/keycloak")
@@ -496,7 +500,7 @@ async def auth_keycloak(request: Request):
     )
     state_val = secrets.token_urlsafe(24)
     resp = RedirectResponse(build_keycloak_auth_url(redirect_uri, state_val), status_code=302)
-    resp.set_cookie(STATE_COOKIE, state_val, httponly=True, max_age=600, samesite="lax")
+    _set_cookie(resp, STATE_COOKIE, state_val, max_age=600)
     return resp
 
 
@@ -517,16 +521,7 @@ async def auth_keycloak_callback(
     user = await exchange_keycloak_code(code, redirect_uri)
     if not user:
         return JSONResponse({"error": "Keycloak OIDC exchange failed"}, status_code=502)
-    resp = RedirectResponse("/", status_code=302)
-    resp.delete_cookie(STATE_COOKIE)
-    resp.set_cookie(
-        SESSION_COOKIE,
-        _encode_session(user),
-        httponly=True,
-        max_age=SESSION_MAX_AGE,
-        samesite="lax",
-    )
-    return resp
+    return _login_response(user)
 
 
 @app.get("/auth/logout")
