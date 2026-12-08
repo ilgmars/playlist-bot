@@ -214,6 +214,26 @@ class TestUserGuildPermissions:
         monkeypatch.setenv("BOT_ADMIN_IDS", "user-55")
         assert await can_user_manage_guild(user, "g-member") is True
 
+    @pytest.mark.asyncio
+    async def test_session_fields_grant_no_access(self):
+        # Old Keycloak sessions carried their grants; Discord sessions never do.
+        from playlistbot.servers import (
+            can_user_manage_guild,
+            can_user_view_guild,
+            list_servers,
+        )
+
+        user = {
+            "id": "kc-user",
+            "username": "old",
+            "is_admin": True,
+            "guilds": ["g-1"],
+            "manage_guilds": ["g-1"],
+        }
+        assert await can_user_view_guild(user, "g-1") is False
+        assert await can_user_manage_guild(user, "g-1") is False
+        assert await list_servers(user) == []
+
 
 class TestBotMultiServerBehavior:
     @pytest.mark.asyncio

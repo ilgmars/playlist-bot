@@ -105,6 +105,8 @@ class TestAllRole:
         module, process = process_stub
         monkeypatch.setenv("ROLE", "all")
         monkeypatch.setenv("DISCORD_TOKEN", "token-abc")
+        monkeypatch.delenv("WEB_HOST", raising=False)
+        monkeypatch.delenv("WEB_PORT", raising=False)
 
         mainmod.main()
 
@@ -120,6 +122,22 @@ class TestAllRole:
             host="0.0.0.0",
             port=8000,
             log_level="info",
+        )
+
+    def test_web_process_uses_web_host_and_port(
+        self, monkeypatch, uvicorn_stub, process_stub, run_bot_stub
+    ):
+        module, _ = process_stub
+        monkeypatch.setenv("ROLE", "all")
+        monkeypatch.setenv("DISCORD_TOKEN", "token-abc")
+        monkeypatch.setenv("WEB_HOST", "127.0.0.1")
+        monkeypatch.setenv("WEB_PORT", "9000")
+
+        mainmod.main()
+        module.Process.call_args.kwargs["target"]()
+
+        uvicorn_stub.run.assert_called_once_with(
+            "playlistbot.web:app", host="127.0.0.1", port=9000, log_level="info"
         )
 
     def test_exits_without_token(self, monkeypatch, uvicorn_stub, process_stub, run_bot_stub):

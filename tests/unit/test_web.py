@@ -173,8 +173,25 @@ class TestDiscordAuthAndVoting:
         assert index_resp.status_code == 200
         assert "alice" in index_resp.text
 
-        logout_resp = client.get("/auth/logout", follow_redirects=False)
+        logout_resp = client.post("/auth/logout", follow_redirects=False)
         assert logout_resp.status_code == 302
+
+    def test_logout_only_accepts_post(self, client):
+        from playlistbot.web import SESSION_COOKIE
+
+        # A GET logout lets any page sign visitors out with an <img> tag.
+        assert client.get("/auth/logout", follow_redirects=False).status_code == 405
+        resp = client.post("/auth/logout", follow_redirects=False)
+        assert resp.status_code == 302
+        assert resp.headers["set-cookie"].startswith(f"{SESSION_COOKIE}=")
+        assert "Max-Age=0" in resp.headers["set-cookie"]
+
+    def test_only_discord_login_is_offered(self, client):
+        assert client.get("/auth/keycloak", follow_redirects=False).status_code == 404
+        assert client.get("/auth/keycloak/callback", follow_redirects=False).status_code == 404
+        page = client.get("/").text
+        assert 'href="/auth/discord"' in page
+        assert "keycloak" not in page.lower()
 
     def test_sessions_expire_with_the_cookie(self):
         import time
