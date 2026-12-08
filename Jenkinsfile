@@ -79,20 +79,6 @@ if bad:
                 '''
             }
         }
-
-        stage('Mirror to GitHub') {
-            when {
-                branch 'main'
-            }
-            steps {
-                withCredentials([string(credentialsId: 'github-token', variable: 'GITHUB_TOKEN')]) {
-                    sh '''
-                        set +x
-                        git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/ilgmars/playlist-bot.git" HEAD:refs/heads/main
-                    '''
-                }
-            }
-        }
     }
 
     post {
