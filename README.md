@@ -29,12 +29,12 @@ Tests run on Jenkins (`pytest` inside the `test` image stage) for every pull req
 - **Link collection**: detects music links across 12 services (YouTube, YouTube Music, Spotify, Apple Music, SoundCloud, Bandcamp, Deezer, Tidal, Amazon Music, Qobuz, Napster, Pandora).
 - **Cross-platform matching**: resolves shared links via Odesli (`song.link`) with rate-limit backoff and Deezer/yt-dlp oEmbed fallbacks.
 - **Multi-platform playlists**: open synced playlists or multi-track YouTube/YT Music queues (`/playlists/{platform}`, `GET /api/playlists`), copy Spotify `spotify:track:...` URIs or track links (`GET /api/playlists/{platform}/tracks.txt`), and export `.m3u` files (`GET /api/export.m3u?platform=spotify`).
-- **Server-scoped access & playlist editing**: users only see servers and playlists from Discord servers they belong to (`can_user_view_guild`). Server admins (`MANAGE_GUILD`, `ADMINISTRATOR`, `BOT_ADMIN_IDS`, or Keycloak `playlist-admin` / `server-admin:<guild_id>` roles) can update playlist URLs (`PUT /api/servers/{guild_id}/playlists`), add tracks (`POST /api/servers/{guild_id}/songs`), edit metadata (`PATCH /api/songs/{song_id}`), and delete tracks (`DELETE /api/songs/{song_id}`).
+- **Server-scoped access & playlist editing**: users only see servers and playlists from Discord servers they belong to (`can_user_view_guild`); Keycloak users get servers from `server-member:<guild_id>` / `server-admin:<guild_id>` realm roles, never from user attributes. Server admins (`MANAGE_GUILD`, `ADMINISTRATOR`, `BOT_ADMIN_IDS`, or Keycloak `playlist-admin` / `server-admin:<guild_id>` realm roles) can update playlist URLs (`PUT /api/servers/{guild_id}/playlists`), add tracks (`POST /api/servers/{guild_id}/songs`), edit metadata (`PATCH /api/songs/{song_id}`), and delete tracks (`DELETE /api/songs/{song_id}`).
 - **Keycloak OIDC (`deploy/keycloak/playlist-bot-realm.json`)**: `playlist-bot` realm export with `playlist-admin` and `playlist-member` roles, `playlist-bot-web` OIDC client, and Discord identity provider brokering (`/auth/keycloak`, `/auth/keycloak/callback`).
 - **Slash commands**: `/playlist-create`, `/playlist-export`, `/playlist-links`, and `/playlist-stats`.
 - **Per-server profiles**: per-guild settings (`allowed_channels`, `enabled_platforms`, `auto_sync_playlists`, `thread_card_enabled`, `playlist_prefix`, `playlist_urls`) cached in memory (`get_server_profile_cached`) and configurable from the web dashboard (`GET|PUT /api/servers/{guild_id}/config`).
 - **Discord OAuth2 & voting**: sign in via `/auth/discord`, upvote tracks (`POST /api/songs/{song_id}/vote`), and sort by newest or top voted.
-- **Storage**: SQLite in WAL mode (`songs`, `bot_cards`, `playlists`, `votes`, `servers`, `guild_channels`, `user_guilds`).
+- **Storage**: SQLite in WAL mode (`songs`, `dedup`, `threads`, `playlists`, `votes`, `servers`, `guild_channels`, `user_guilds`).
 
 ## Environment variables
 

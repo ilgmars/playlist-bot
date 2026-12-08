@@ -64,24 +64,20 @@ def _extract_roles(claims: dict[str, Any]) -> list[str]:
     return sorted(set(roles))
 
 
-def _extract_guild_list(val: Any) -> list[str]:
-    if isinstance(val, list):
-        return [str(x).strip() for x in val if str(x).strip()]
-    if isinstance(val, str):
-        return [x.strip() for x in val.split(",") if x.strip()]
-    return []
-
-
 def map_keycloak_profile(claims: dict[str, Any]) -> dict[str, Any] | None:
-    """Map Keycloak OIDC userinfo claims and custom realm roles to a session user dict."""
-    uid = str(claims.get("discord_user_id") or claims.get("sub") or "").strip()
+    """Map Keycloak OIDC userinfo claims and custom realm roles to a session user dict.
+
+    Grants come only from roles: user attributes such as a Discord ID or guild list can be
+    editable by the user, roles are assigned by realm admins.
+    """
+    uid = str(claims.get("sub") or "").strip()
     if not uid:
         return None
     roles = _extract_roles(claims)
     admin_role = os.environ.get("KEYCLOAK_ADMIN_ROLE", "playlist-admin").strip() or "playlist-admin"
-    is_admin = admin_role in roles or "admin" in roles or "playlist-admin" in roles
-    guilds = set(_extract_guild_list(claims.get("guilds")))
-    manage_guilds = set(_extract_guild_list(claims.get("manage_guilds")))
+    is_admin = admin_role in roles
+    guilds: set[str] = set()
+    manage_guilds: set[str] = set()
     for role in roles:
         if role.startswith("server-admin:"):
             gid = role.split(":", 1)[1].strip()
