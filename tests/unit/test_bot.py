@@ -104,11 +104,11 @@ class TestDedupLogic:
             )
         ]
         await insert_song(title="Test", artist="Test", links=links)
-        assert await is_known_link("https://youtube.com/watch?v=abc")
+        assert await is_known_link("https://youtube.com/watch?v=abc", None)
 
     @pytest.mark.asyncio
     async def test_unknown_link_returns_false(self):
         from playlistbot.db import is_known_link
 
-        result = await is_known_link("https://youtube.com/watch?v=unknown123")
+        result = await is_known_link("https://youtube.com/watch?v=unknown123", None)
         assert not result

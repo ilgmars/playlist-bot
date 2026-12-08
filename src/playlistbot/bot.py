@@ -231,7 +231,7 @@ async def on_guild_join(guild: Any):
 
 async def _update_thread_card(thread: Thread, channel_id: str, latest: dict[str, Any]) -> None:
     """Update the playlist thread card embed and persist thread state."""
-    total = await _get_song_count()
+    total = await _get_song_count(channel_id)
     embed = _build_card_embed(
         song_title=latest["title"],
         song_artist=latest["artist"],
@@ -269,7 +269,7 @@ async def on_message(message: Message):
     if not links:
         return
 
-    new_links = [link for link in links if not await is_known_link(link.canonical_url)]
+    new_links = [link for link in links if not await is_known_link(link.canonical_url, channel_id)]
     if not new_links:
         return
 
@@ -315,8 +315,6 @@ async def playlist_export_cmd(interaction: Interaction) -> None:
     """Slash command to export collected songs as an Extended M3U attachment."""
     channel_id = str(interaction.channel_id) if interaction.channel_id else None
     songs = await get_songs_newest_first(limit=500, channel_id=channel_id)
-    if not songs:
-        songs = await get_songs_newest_first(limit=500)
     m3u_content = generate_m3u(songs, title=f"Discord Playlist #{channel_id or 'all'}")
     buf = io.BytesIO(m3u_content.encode("utf-8"))
     await interaction.response.send_message(
@@ -332,8 +330,6 @@ async def playlist_links_cmd(interaction: Interaction) -> None:
     channel_id = str(interaction.channel_id) if interaction.channel_id else None
     playlists = await get_playlists(channel_id)
     songs = await get_songs_newest_first(limit=5, channel_id=channel_id)
-    if not songs and channel_id:
-        songs = await get_songs_newest_first(limit=5)
 
     parts: list[str] = []
     if playlists:
@@ -355,8 +351,6 @@ async def playlist_stats_cmd(interaction: Interaction) -> None:
     """Slash command to display song, link, platform, and contributor statistics."""
     channel_id = str(interaction.channel_id) if interaction.channel_id else None
     stats = await get_stats(channel_id=channel_id)
-    if stats["total_songs"] == 0 and channel_id:
-        stats = await get_stats(channel_id=None)
 
     breakdown = ", ".join(f"{plat.capitalize()}: {cnt}" for plat, cnt in stats["platforms"].items())
     contrib_count = len(stats["contributors"]) if isinstance(stats["contributors"], dict) else 0
@@ -429,9 +423,11 @@ async def _get_playlist_url(channel_id: str, platform: Platform) -> str | None:
         return rows[0]["playlist_url"] if rows else None
 
 
-async def _get_song_count() -> int:
+async def _get_song_count(channel_id: str) -> int:
     async with get_db() as db:
-        rows = await db.execute_fetchall("SELECT COUNT(*) as c FROM songs", ())
+        rows = await db.execute_fetchall(
+            "SELECT COUNT(*) as c FROM songs WHERE channel_id = ?", (channel_id,)
+        )
         return rows[0]["c"] if rows else 0
 
 

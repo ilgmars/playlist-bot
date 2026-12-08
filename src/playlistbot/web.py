@@ -39,7 +39,7 @@ from .keycloak import (
     is_keycloak_configured,
 )
 from .link_parser import extract_links
-from .models import Platform, SongLink
+from .models import SongLink
 from .playlist import build_platform_playlists, generate_m3u
 from .servers import (
     build_bot_invite_url,
@@ -60,6 +60,7 @@ app = FastAPI(title="Playlist Bot Dashboard", version="0.1.0")
 _template_dir = Path(__file__).resolve().parent / "templates"
 _static_dir = Path(__file__).resolve().parent / "static"
 SESSION_COOKIE = "playlistbot_session"
+SESSION_MAX_AGE = 60 * 60 * 24 * 14
 STATE_COOKIE = "playlistbot_oauth_state"
 _FALLBACK_KEY = secrets.token_hex(32)
 
@@ -88,7 +89,8 @@ def _signing_key() -> bytes:
 
 
 def _encode_session(user: dict[str, Any]) -> str:
-    payload = base64.urlsafe_b64encode(json.dumps(user).encode("utf-8")).decode("ascii")
+    data = {"exp": int(time.time()) + SESSION_MAX_AGE, **user}
+    payload = base64.urlsafe_b64encode(json.dumps(data).encode("utf-8")).decode("ascii")
     sig = hmac.new(_signing_key(), payload.encode("ascii"), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
 
@@ -208,21 +210,14 @@ async def index(
     channel_id: str | None = None,
     guild_id: str | None = None,
 ):
-    """Main dashboard page showing the latest songs, newest first."""
-    user = _get_current_user(request)
-    songs = await get_songs_newest_first(
-        limit=50,
-        channel_id=channel_id,
-        current_user_id=user["id"] if user else None,
-        guild_id=guild_id,
-    )
-    channels = await get_channels(guild_id=guild_id)
+    """Main dashboard page; songs load through /api/songs."""
+    user, allowed, err = await _guild_scope(request, guild_id)
+    channels = [] if err else await get_channels(guild_id=guild_id, guilds=allowed)
     servers = await list_servers(user=user)
     return templates.TemplateResponse(
         request,
         "index.html",
         {
-            "songs": songs,
             "channels": channels,
             "servers": servers,
             "active_channel": channel_id or "",
@@ -241,24 +236,17 @@ async def api_songs(
     sort: str = "newest",
 ):
     """HTMX fragment: returns the latest songs from servers the user belongs to."""
-    user = _get_current_user(request)
-    if guild_id:
-        if not user or not await can_user_view_guild(user, guild_id):
-            return HTMLResponse(
-                '<p class="empty">You do not have access to this Discord server.</p>',
-                status_code=403,
-            )
+    user, allowed, err = await _guild_scope(request, guild_id)
+    if err:
+        return err
     songs = await get_songs_newest_first(
         limit=50,
         channel_id=channel_id,
         current_user_id=user["id"] if user else None,
         sort_by="votes" if sort == "votes" else "newest",
         guild_id=guild_id,
+        guilds=allowed,
     )
-    if not guild_id and user:
-        allowed = await get_user_guild_ids(user)
-        if allowed is not None:
-            songs = [s for s in songs if not s.get("guild_id") or s.get("guild_id") in allowed]
     if not songs:
         return '<p class="empty">No songs collected yet. Post a music link in Discord!</p>'
     manageable = (
@@ -342,7 +330,9 @@ async def api_get_server_config(request: Request, guild_id: str):
     """Return the configuration profile and known channels for a Discord server."""
     if not is_valid_id(guild_id):
         return JSONResponse({"error": "Invalid guild_id"}, status_code=400)
-    user = _get_current_user(request)
+    user, _, err = await _guild_scope(request, guild_id)
+    if err:
+        return err
     profile = await get_server_profile(guild_id)
     channels = await get_guild_channels(guild_id)
     can_manage = await can_user_manage_guild(user, guild_id)
@@ -486,7 +476,7 @@ async def auth_discord_callback(
         SESSION_COOKIE,
         _encode_session(user),
         httponly=True,
-        max_age=60 * 60 * 24 * 14,
+        max_age=SESSION_MAX_AGE,
         samesite="lax",
     )
     return resp
@@ -533,7 +523,7 @@ async def auth_keycloak_callback(
         SESSION_COOKIE,
         _encode_session(user),
         httponly=True,
-        max_age=60 * 60 * 24 * 14,
+        max_age=SESSION_MAX_AGE,
         samesite="lax",
     )
     return resp
@@ -555,10 +545,11 @@ async def auth_me(request: Request):
     return {"authenticated": user is not None, "user": user}
 
 
-async def _check_playlist_access(
+async def _guild_scope(
     request: Request,
     guild_id: str | None,
 ) -> tuple[dict[str, Any] | None, set[str] | None, JSONResponse | None]:
+    """Return (user, guilds the user may read or None for all, error response)."""
     user = _get_current_user(request)
     if guild_id:
         if not user:
@@ -586,9 +577,9 @@ async def _load_platform_playlists(
     guild_id: str | None = None,
     allowed_guilds: set[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    songs = await get_songs_newest_first(limit=500, channel_id=channel_id, guild_id=guild_id)
-    if not guild_id and allowed_guilds is not None:
-        songs = [s for s in songs if not s.get("guild_id") or s.get("guild_id") in allowed_guilds]
+    songs = await get_songs_newest_first(
+        limit=500, channel_id=channel_id, guild_id=guild_id, guilds=allowed_guilds
+    )
     synced = await get_playlists(channel_id)
     custom: dict[str, str] = {}
     if guild_id and is_valid_id(guild_id):
@@ -610,7 +601,7 @@ async def api_playlists(
     guild_id: str | None = None,
 ):
     """Return playlists from servers the user belongs to."""
-    user, allowed, err = await _check_playlist_access(request, guild_id)
+    user, allowed, err = await _guild_scope(request, guild_id)
     if err:
         return err
     playlists = await _load_platform_playlists(
@@ -635,7 +626,7 @@ async def open_platform_playlist(
     guild_id: str | None = None,
 ):
     """Redirect directly to the platform playlist (Spotify, YouTube queue, Apple Music, etc.)."""
-    _, allowed, err = await _check_playlist_access(request, guild_id)
+    _, allowed, err = await _guild_scope(request, guild_id)
     if err:
         return err
     key = "soundcloud" if platform.lower() == "sound_cloud" else platform.lower()
@@ -662,7 +653,7 @@ async def api_platform_tracks_txt(
     format: str = "uris",
 ):
     """Return newline-separated track URIs or URLs for 1-click playlist import."""
-    _, allowed, err = await _check_playlist_access(request, guild_id)
+    _, allowed, err = await _guild_scope(request, guild_id)
     if err:
         return err
     key = "soundcloud" if platform.lower() == "sound_cloud" else platform.lower()
@@ -705,19 +696,17 @@ async def api_add_server_song(request: Request, guild_id: str):
         return JSONResponse({"error": "Valid title and https:// URL required"}, status_code=400)
 
     parsed = extract_links(url)
-    links = (
-        [
-            SongLink(
-                platform=p.platform,
-                original_url=p.original_url,
-                canonical_url=p.canonical_url,
-                track_id=p.track_id,
-            )
-            for p in parsed
-        ]
-        if parsed
-        else [SongLink(platform=Platform.SPOTIFY, original_url=url, canonical_url=url)]
-    )
+    if not parsed:
+        return JSONResponse({"error": "Unsupported music link"}, status_code=400)
+    links = [
+        SongLink(
+            platform=p.platform,
+            original_url=p.original_url,
+            canonical_url=p.canonical_url,
+            track_id=p.track_id,
+        )
+        for p in parsed
+    ]
     song_id = await insert_song(
         title=title,
         artist=artist,
@@ -788,16 +777,15 @@ async def api_export_m3u(
     platform: str | None = None,
 ):
     """Download the collected songs as an Extended M3U (.m3u) playlist file."""
-    _, allowed, err = await _check_playlist_access(request, guild_id)
+    _, allowed, err = await _guild_scope(request, guild_id)
     if err:
         return err
     songs = await get_songs_newest_first(
         limit=500,
         channel_id=channel_id,
         guild_id=guild_id,
+        guilds=allowed,
     )
-    if not guild_id and allowed is not None:
-        songs = [s for s in songs if not s.get("guild_id") or s.get("guild_id") in allowed]
     prefix = "Discord Playlist"
     if guild_id:
         prof = await get_server_profile(guild_id)
@@ -818,17 +806,24 @@ async def api_export_m3u(
 
 @app.get("/api/stats")
 async def api_stats(
+    request: Request,
     channel_id: str | None = None,
     guild_id: str | None = None,
 ):
     """Return song, link, platform, and contributor statistics as JSON."""
-    return await get_stats(channel_id=channel_id, guild_id=guild_id)
+    _, allowed, err = await _guild_scope(request, guild_id)
+    if err:
+        return err
+    return await get_stats(channel_id=channel_id, guild_id=guild_id, guilds=allowed)
 
 
 @app.get("/api/channels")
-async def api_channels(guild_id: str | None = None):
+async def api_channels(request: Request, guild_id: str | None = None):
     """Return distinct channel IDs with songs or playlists."""
-    return {"channels": await get_channels(guild_id=guild_id)}
+    _, allowed, err = await _guild_scope(request, guild_id)
+    if err:
+        return err
+    return {"channels": await get_channels(guild_id=guild_id, guilds=allowed)}
 
 
 @app.get("/healthz")

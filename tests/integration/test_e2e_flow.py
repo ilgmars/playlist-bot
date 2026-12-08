@@ -48,7 +48,7 @@ class TestEndToEndFlow:
         assert links[0].platform == Platform.YOUTUBE
 
         # Step 2: Check dedup - first time, not known
-        assert not await is_known_link(links[0].canonical_url)
+        assert not await is_known_link(links[0].canonical_url, None)
 
         # Step 3: Insert the song
         song_links = [
@@ -70,11 +70,11 @@ class TestEndToEndFlow:
         )
 
         # Step 4: Now it IS known (dedup works)
-        assert await is_known_link(links[0].canonical_url)
+        assert await is_known_link(links[0].canonical_url, None)
 
         # Step 5: Simulate another message with the SAME link - should be skipped
         _ = extract_links(message_content)
-        already_known = await is_known_link(links[0].canonical_url)
+        already_known = await is_known_link(links[0].canonical_url, None)
         assert already_known  # bot would skip this
 
         # Step 6: Verify song is retrievable
@@ -132,7 +132,7 @@ class TestEndToEndFlow:
 
         # Both are new
         for link in links:
-            assert not await is_known_link(link.canonical_url)
+            assert not await is_known_link(link.canonical_url, None)
 
         # Store both in one song entry
         db_links = [

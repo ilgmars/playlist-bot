@@ -54,9 +54,10 @@ CREATE TABLE IF NOT EXISTS playlists (
 );
 
 CREATE TABLE IF NOT EXISTS dedup (
-    canonical_url TEXT PRIMARY KEY,
+    canonical_url TEXT NOT NULL,
     song_id       TEXT NOT NULL,
-    added_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    added_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (canonical_url, song_id)
 );
 
 CREATE TABLE IF NOT EXISTS votes (
@@ -113,6 +114,20 @@ INDEX_SQL = [
 ]
 
 
+# Older databases keyed dedup on the URL alone, so a link seen anywhere was skipped everywhere.
+_DEDUP_PER_SONG = """
+ALTER TABLE dedup RENAME TO dedup_old;
+CREATE TABLE dedup (
+    canonical_url TEXT NOT NULL,
+    song_id       TEXT NOT NULL,
+    added_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (canonical_url, song_id)
+);
+INSERT INTO dedup SELECT canonical_url, song_id, added_at FROM dedup_old;
+DROP TABLE dedup_old;
+"""
+
+
 def _now() -> str:
     return datetime.now(tz=UTC).isoformat()
 
@@ -163,6 +178,11 @@ async def init_db() -> None:
             await conn.execute(
                 "ALTER TABLE servers ADD COLUMN playlist_urls TEXT NOT NULL DEFAULT '{}'"
             )
+        dedup_pk = [
+            c["name"] for c in await conn.execute_fetchall("PRAGMA table_info(dedup)") if c["pk"]
+        ]
+        if dedup_pk == ["canonical_url"]:
+            await conn.executescript(_DEDUP_PER_SONG)
         for idx in INDEX_SQL:
             await conn.execute(idx)
         await conn.commit()
@@ -218,10 +238,13 @@ async def insert_song(
     return song_id
 
 
-async def is_known_link(canonical_url: str) -> bool:
+async def is_known_link(canonical_url: str, channel_id: str | None) -> bool:
+    """Return True if the link was already collected in this channel."""
     async with get_db() as db:
         rows = await db.execute_fetchall(
-            "SELECT 1 FROM dedup WHERE canonical_url = ?", (canonical_url,)
+            "SELECT 1 FROM dedup JOIN songs ON songs.id = dedup.song_id "
+            "WHERE dedup.canonical_url = ? AND songs.channel_id IS ?",
+            (canonical_url, channel_id),
         )
         return len(rows) > 0
 
@@ -251,27 +274,18 @@ async def _attach_votes(
         song["user_voted"] = sid in voted_ids
 
 
-def _build_songs_query(
-    channel_id: str | None,
-    guild_id: str | None,
-    limit: int,
-) -> tuple[str, tuple]:
-    cols = (
-        "SELECT id, title, artist, album, duration, created_at, links_json, "
-        "playlist_ids_json, added_by, channel_id, guild_id FROM songs "
-    )
-    order = "ORDER BY created_at DESC LIMIT ?"
-    if channel_id and guild_id:
-        return cols + "WHERE channel_id = ? AND guild_id = ? " + order, (
-            channel_id,
-            guild_id,
-            limit,
-        )
-    if channel_id:
-        return cols + "WHERE channel_id = ? " + order, (channel_id, limit)
-    if guild_id:
-        return cols + "WHERE guild_id = ? " + order, (guild_id, limit)
-    return cols + order, (limit,)
+# A NULL parameter switches its filter off. Songs with no guild (DMs, older rows) are
+# visible to everyone.
+# ponytail: the OR-NULL filters skip the channel/guild indexes; fine at bot scale,
+# split into per-filter queries if songs grows past ~100k rows.
+_SONGS_SQL = (
+    "SELECT id, title, artist, album, duration, created_at, links_json, "
+    "playlist_ids_json, added_by, channel_id, guild_id FROM songs "
+    "WHERE (?1 IS NULL OR channel_id = ?1) AND (?2 IS NULL OR guild_id = ?2) "
+    "AND (?3 IS NULL OR guild_id IS NULL OR guild_id = '' "
+    "     OR guild_id IN (SELECT value FROM json_each(?3))) "
+    "ORDER BY created_at DESC LIMIT ?4"
+)
 
 
 async def get_songs_newest_first(
@@ -280,10 +294,19 @@ async def get_songs_newest_first(
     current_user_id: str | None = None,
     sort_by: str = "newest",
     guild_id: str | None = None,
+    guilds: set[str] | None = None,
 ) -> list[dict]:
+    """Return songs newest first; `guilds` limits them to those servers (None = all)."""
     async with get_db() as db:
-        sql, params = _build_songs_query(channel_id, guild_id, limit)
-        rows = await db.execute_fetchall(sql, params)
+        rows = await db.execute_fetchall(
+            _SONGS_SQL,
+            (
+                channel_id or None,
+                guild_id or None,
+                None if guilds is None else json.dumps(sorted(guilds)),
+                limit,
+            ),
+        )
         songs = [
             {
                 "id": row["id"],
@@ -430,9 +453,24 @@ async def get_playlists(channel_id: str | None = None) -> list[dict]:
         return [dict(r) for r in rows]
 
 
-async def get_channels(guild_id: str | None = None) -> list[str]:
-    """Return distinct non-empty channel_ids, optionally scoped to a guild_id."""
+async def get_channels(guild_id: str | None = None, guilds: set[str] | None = None) -> list[str]:
+    """Return distinct non-empty channel_ids for one guild, the given guilds, or everything."""
     async with get_db() as db:
+        if not guild_id and guilds is not None:
+            allowed = json.dumps(sorted(guilds))
+            rows = await db.execute_fetchall(
+                "SELECT DISTINCT channel_id FROM ("
+                "  SELECT channel_id FROM songs "
+                "  WHERE channel_id IS NOT NULL AND channel_id != '' "
+                "  AND (guild_id IS NULL OR guild_id = '' "
+                "       OR guild_id IN (SELECT value FROM json_each(?1)))"
+                "  UNION "
+                "  SELECT channel_id FROM guild_channels "
+                "  WHERE guild_id IN (SELECT value FROM json_each(?1))"
+                ") ORDER BY channel_id",
+                (allowed,),
+            )
+            return [r["channel_id"] for r in rows]
         if guild_id:
             rows = await db.execute_fetchall(
                 "SELECT DISTINCT channel_id FROM ("
@@ -517,9 +555,15 @@ async def delete_song(song_id: str) -> bool:
     return True
 
 
-async def get_stats(channel_id: str | None = None, guild_id: str | None = None) -> dict:
+async def get_stats(
+    channel_id: str | None = None,
+    guild_id: str | None = None,
+    guilds: set[str] | None = None,
+) -> dict:
     """Compute summary statistics for songs, platforms, links, and contributors."""
-    songs = await get_songs_newest_first(limit=500, channel_id=channel_id, guild_id=guild_id)
+    songs = await get_songs_newest_first(
+        limit=500, channel_id=channel_id, guild_id=guild_id, guilds=guilds
+    )
     platforms: dict[str, int] = {}
     contributors: dict[str, int] = {}
     total_links = 0
