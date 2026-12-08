@@ -131,6 +131,26 @@ class TestKeycloakOIDCAuth:
                 assert "guild_rigas" in decoded["guilds"]
                 assert "guild_rigas" in decoded["manage_guilds"]
 
+    def test_profile_grants_come_only_from_configured_roles(self, monkeypatch):
+        # Users may be able to edit their own attributes; realm roles are assigned by admins.
+        from playlistbot.keycloak import map_keycloak_profile
+
+        monkeypatch.setenv("BOT_ADMIN_IDS", "111")
+        monkeypatch.setenv("KEYCLOAK_ADMIN_ROLE", "dj-admin")
+        user = map_keycloak_profile(
+            {
+                "sub": "kc-user-1",
+                "discord_user_id": "111",
+                "guilds": ["9002"],
+                "manage_guilds": ["9002"],
+                "roles": ["admin", "playlist-admin", "server-member:9001"],
+            }
+        )
+        assert user["id"] == "kc-user-1"
+        assert user["is_admin"] is False
+        assert user["guilds"] == ["9001"]
+        assert user["manage_guilds"] == []
+
     @pytest.mark.asyncio
     async def test_keycloak_admin_can_view_and_edit_server_playlists(self, temp_db: str):
         await upsert_server_profile(guild_id="guild_kc", name="Keycloak Managed Guild")

@@ -240,6 +240,29 @@ class TestDiscordAuthAndVoting:
         assert resp_ok.status_code == 302
         assert webmod.SESSION_COOKIE in resp_ok.cookies
 
+    def test_cookies_are_secure_behind_an_https_public_url(self, client, monkeypatch):
+        from unittest.mock import AsyncMock
+
+        import playlistbot.web as webmod
+
+        monkeypatch.setenv("DISCORD_CLIENT_ID", "client-123")
+        monkeypatch.setattr(
+            webmod, "_exchange_discord_code", AsyncMock(return_value={"id": "99", "username": "dj"})
+        )
+        for public_url, secure in (("", False), ("https://music.example.com", True)):
+            monkeypatch.setenv("PUBLIC_URL", public_url)
+            login = client.get("/auth/discord", follow_redirects=False)
+            client.cookies.set(webmod.STATE_COOKIE, "s")
+            done = client.get("/auth/discord/callback?code=c&state=s", follow_redirects=False)
+            set_cookies = [
+                h
+                for resp in (login, done)
+                for h in resp.headers.get_list("set-cookie")
+                if "Max-Age=0" not in h
+            ]
+            assert len(set_cookies) == 2, set_cookies
+            assert all(("Secure" in h) == secure for h in set_cookies), (public_url, set_cookies)
+
     @pytest.mark.asyncio
     async def test_exchange_discord_code_http(self, monkeypatch):
         import httpx
