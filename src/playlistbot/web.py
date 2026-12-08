@@ -109,8 +109,7 @@ def _decode_session(cookie_val: str | None) -> dict[str, Any] | None:
         data = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")).decode("utf-8"))
         if not isinstance(data, dict) or not data.get("id"):
             return None
-        exp = data.get("exp")
-        if exp is not None and int(exp) < int(time.time()):
+        if int(data.get("exp") or 0) < int(time.time()):
             return None
         return data
     except Exception:
