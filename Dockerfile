@@ -13,8 +13,7 @@ EXPOSE 8000
 FROM base AS deps
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install --no-cache-dir hatchling hatch-vcs 2>/dev/null; \
-    pip install --no-cache-dir . "urllib3>=2.8.0"
+RUN pip install --no-cache-dir . "urllib3>=2.8.0"
 
 FROM deps AS test
 RUN pip install --no-cache-dir ".[dev]" "bandit[toml]"

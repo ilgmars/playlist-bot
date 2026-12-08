@@ -17,10 +17,12 @@ curl -fsSL https://raw.githubusercontent.com/ilgmars/playlist-bot/main/install.s
 ## Development
 
 ```sh
-make setup
-make test
-make dev
+pip install -e ".[dev]"
+python -m ruff check src tests
+ROLE=web DB_PATH=dev.db python -m playlistbot
 ```
+
+Tests run on Jenkins (`pytest` inside the `test` image stage) for every pull request.
 
 ## Features
 
@@ -54,4 +56,5 @@ make dev
 | `SESSION_SECRET` | HMAC secret for signing session cookies |
 | `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | Optional Spotify API credentials |
 | `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` | Optional YouTube Data API v3 OAuth credentials |
-| `DB_PATH` | SQLite database path (default: `playlist.db`) |
+| `DB_PATH` | SQLite database path (default: `/data/playlistbot.db`) |
+| `ROLE` | `web`, `bot` or `all` (default: `all` when `DISCORD_TOKEN` is set, else `web`) |

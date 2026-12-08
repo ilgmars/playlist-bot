@@ -28,6 +28,7 @@ jobs:
         run: |
           mkdir -p _site
           cp -r demo/* _site/
+          cp src/playlistbot/static/style.css _site/
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
