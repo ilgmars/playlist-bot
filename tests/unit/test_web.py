@@ -252,6 +252,7 @@ class TestDiscordAuthAndVoting:
         for public_url, secure in (("", False), ("https://music.example.com", True)):
             monkeypatch.setenv("PUBLIC_URL", public_url)
             login = client.get("/auth/discord", follow_redirects=False)
+            client.cookies.clear()
             client.cookies.set(webmod.STATE_COOKIE, "s")
             done = client.get("/auth/discord/callback?code=c&state=s", follow_redirects=False)
             set_cookies = [
