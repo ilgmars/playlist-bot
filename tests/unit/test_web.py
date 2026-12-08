@@ -184,6 +184,19 @@ class TestDiscordAuthAndVoting:
         session = _decode_session(_encode_session({"id": "1", "username": "u"}))
         assert time.time() < session["exp"] <= time.time() + 14 * 24 * 3600
 
+    def test_sessions_issued_without_expiry_are_rejected(self):
+        # Cookies signed before sessions carried exp would otherwise never expire.
+        import base64
+        import hashlib
+        import hmac
+        import json
+
+        from playlistbot.web import _decode_session, _signing_key
+
+        payload = base64.urlsafe_b64encode(json.dumps({"id": "1"}).encode()).decode()
+        sig = hmac.new(_signing_key(), payload.encode(), hashlib.sha256).hexdigest()
+        assert _decode_session(f"{payload}.{sig}") is None
+
     def test_decode_session_rejects_tampered_or_expired_token(self):
         import time
 
