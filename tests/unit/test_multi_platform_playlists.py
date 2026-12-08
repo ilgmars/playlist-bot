@@ -252,8 +252,79 @@ class TestServerScopedPlaylistVisibility:
             assert "open.spotify.com/track/" in r_m3u.text
             assert "playlist-spotify.m3u" in r_m3u.headers.get("content-disposition", "")
 
+    async def test_read_endpoints_hide_servers_the_viewer_is_not_in(self):
+        from playlistbot.servers import save_user_guilds, sync_guild_channels
+        from playlistbot.web import SESSION_COOKIE, _encode_session, app
+
+        await _seed_multi_platform_songs()
+        await sync_guild_channels("9002", [{"id": "2002", "name": "metal-only"}])
+        await save_user_guilds(
+            "member-9001",
+            [{"id": "9001", "name": "Synthwave Guild", "permissions": "0", "owner": False}],
+        )
+
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            for viewer in (None, "member-9001"):
+                if viewer:
+                    client.cookies.set(
+                        SESSION_COOKIE, _encode_session({"id": viewer, "username": "v"})
+                    )
+                for path in ("/api/songs", "/api/songs?channel_id=2002"):
+                    assert "Master of Puppets" not in (await client.get(path)).text, (viewer, path)
+                for path in ("/api/stats", "/api/stats?channel_id=2002"):
+                    assert '"u9"' not in (await client.get(path)).text, (viewer, path)
+                assert "2002" not in (await client.get("/api/channels")).text, viewer
+                assert "#2002" not in (await client.get("/")).text, viewer
+                assert "#2002" not in (await client.get("/?guild_id=9002")).text, viewer
+                for path in (
+                    "/api/stats?guild_id=9002",
+                    "/api/channels?guild_id=9002",
+                    "/api/servers/9002/config",
+                ):
+                    assert (await client.get(path)).status_code in (401, 403), (viewer, path)
+
+    async def test_member_sees_their_server_when_other_servers_post_more(self):
+        from playlistbot.servers import save_user_guilds
+        from playlistbot.web import SESSION_COOKIE, _encode_session, app
+
+        await _seed_multi_platform_songs()
+        for i in range(60):
+            await db.insert_song(
+                title=f"Busy {i}", artist="B", links=[], channel_id="2002", guild_id="9002"
+            )
+        await save_user_guilds(
+            "member-9001",
+            [{"id": "9001", "name": "Synthwave Guild", "permissions": "0", "owner": False}],
+        )
+
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            client.cookies.set(
+                SESSION_COOKIE, _encode_session({"id": "member-9001", "username": "v"})
+            )
+            assert "Around the World" in (await client.get("/api/songs")).text
+
 
 class TestServerAdminPlaylistEditing:
+    async def test_adding_a_link_that_is_not_music_is_rejected(self):
+        from playlistbot.servers import save_user_guilds
+        from playlistbot.web import SESSION_COOKIE, _encode_session, app
+
+        await save_user_guilds(
+            "admin-1",
+            [{"id": "9001", "name": "Synthwave Guild", "permissions": str(0x8), "owner": False}],
+        )
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            client.cookies.set(SESSION_COOKIE, _encode_session({"id": "admin-1", "username": "a"}))
+            resp = await client.post(
+                "/api/servers/9001/songs",
+                json={"title": "Not a song", "url": "https://example.com/page"},
+            )
+        assert resp.status_code == 400
+        assert await db.get_songs_newest_first(guild_id="9001") == []
+
     async def test_server_admin_can_edit_playlist_urls_and_add_edit_delete_songs(self):
         from playlistbot.servers import save_user_guilds, upsert_server_profile
         from playlistbot.web import SESSION_COOKIE, _encode_session, app

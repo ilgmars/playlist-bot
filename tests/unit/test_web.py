@@ -176,6 +176,14 @@ class TestDiscordAuthAndVoting:
         logout_resp = client.get("/auth/logout", follow_redirects=False)
         assert logout_resp.status_code == 302
 
+    def test_sessions_expire_with_the_cookie(self):
+        import time
+
+        from playlistbot.web import _decode_session, _encode_session
+
+        session = _decode_session(_encode_session({"id": "1", "username": "u"}))
+        assert time.time() < session["exp"] <= time.time() + 14 * 24 * 3600
+
     def test_decode_session_rejects_tampered_or_expired_token(self):
         import time
 

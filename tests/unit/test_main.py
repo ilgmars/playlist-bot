@@ -37,6 +37,7 @@ def run_bot_stub(monkeypatch):
 class TestWebRole:
     def test_defaults_to_web(self, monkeypatch, uvicorn_stub):
         monkeypatch.delenv("ROLE", raising=False)
+        monkeypatch.delenv("DISCORD_TOKEN", raising=False)
         monkeypatch.delenv("WEB_HOST", raising=False)
         monkeypatch.delenv("WEB_PORT", raising=False)
 
@@ -85,6 +86,19 @@ class TestBotRole:
 
 
 class TestAllRole:
+    def test_defaults_to_all_when_a_bot_token_is_set(
+        self, monkeypatch, uvicorn_stub, process_stub, run_bot_stub
+    ):
+        # docker-compose.yml and install.sh set no ROLE.
+        _, process = process_stub
+        monkeypatch.delenv("ROLE", raising=False)
+        monkeypatch.setenv("DISCORD_TOKEN", "token-abc")
+
+        mainmod.main()
+
+        process.start.assert_called_once_with()
+        run_bot_stub.assert_called_once_with("token-abc")
+
     def test_starts_web_process_and_bot(
         self, monkeypatch, uvicorn_stub, process_stub, run_bot_stub
     ):

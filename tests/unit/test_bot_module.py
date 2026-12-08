@@ -252,23 +252,47 @@ class TestPlaylistLookups:
             "https://open.spotify.com/playlist/sp-id",
         )
 
-    async def test_get_song_count(self):
-        assert await botmod._get_song_count() == 0
-        await dbmod.insert_song(
-            title="Song",
-            artist="Artist",
-            links=[
-                SimpleNamespace(
-                    platform=Platform.YOUTUBE,
-                    original_url="https://youtu.be/a",
-                    canonical_url="https://youtu.be/a",
-                    track_id="a",
-                    added_by=None,
-                    message_id=None,
-                )
-            ],
-        )
-        assert await botmod._get_song_count() == 1
+    async def test_get_song_count_counts_only_this_channel(self):
+        assert await botmod._get_song_count("42") == 0
+        for channel in ("42", "43"):
+            await dbmod.insert_song(
+                title="Song",
+                artist="Artist",
+                links=[_db_link(f"https://youtu.be/{channel}")],
+                channel_id=channel,
+            )
+        assert await botmod._get_song_count("42") == 1
+
+
+def _db_link(url: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        platform=Platform.YOUTUBE,
+        original_url=url,
+        canonical_url=url,
+        track_id=None,
+        added_by=None,
+        message_id=None,
+    )
+
+
+class TestPerChannelDedup:
+    async def test_link_known_in_one_channel_is_new_in_another(self):
+        # Databases created before per-channel dedup keyed it on the URL alone.
+        async with dbmod.get_db() as db:
+            await db.execute("DROP TABLE dedup")
+            await db.execute(
+                "CREATE TABLE dedup (canonical_url TEXT PRIMARY KEY, song_id TEXT NOT NULL, "
+                "added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+            )
+            await db.commit()
+        url = "https://youtu.be/a"
+        await dbmod.insert_song(title="S", artist="A", links=[_db_link(url)], channel_id="1")
+        await dbmod.init_db()
+
+        assert await dbmod.is_known_link(url, channel_id="1")
+        assert not await dbmod.is_known_link(url, channel_id="2")
+        await dbmod.insert_song(title="S", artist="A", links=[_db_link(url)], channel_id="2")
+        assert await dbmod.is_known_link(url, channel_id="2")
 
 
 class TestRunBot:
@@ -502,6 +526,32 @@ class TestSlashCommands:
         msg = interaction.response.send_message.await_args.args[0]
         assert "Spotify" in msg
         assert "https://open.spotify.com/playlist/sp-1" in msg
+
+    async def test_commands_in_an_empty_channel_do_not_show_other_channels(self):
+        await dbmod.insert_song(
+            title="Other Server Song",
+            artist="Eve",
+            links=[_db_link("https://youtu.be/other")],
+            added_by="eve",
+            channel_id="99",
+            guild_id="other-guild",
+        )
+        for cmd in (
+            botmod.playlist_export_cmd,
+            botmod.playlist_links_cmd,
+            botmod.playlist_stats_cmd,
+        ):
+            interaction = SimpleNamespace(
+                channel_id=42,
+                response=SimpleNamespace(send_message=AsyncMock()),
+            )
+            await cmd.callback(interaction)
+            sent = interaction.response.send_message.await_args
+            text = sent.args[0]
+            if "file" in sent.kwargs:
+                text += sent.kwargs["file"].fp.getvalue().decode()
+            assert "Other Server Song" not in text, cmd.name
+            assert "**1**" not in text, cmd.name
 
     async def test_playlist_export_cmd_sends_m3u_file(self):
         await dbmod.insert_song(
