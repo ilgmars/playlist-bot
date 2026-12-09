@@ -43,6 +43,7 @@ class _Author:
     def __init__(self, name: str, is_bot: bool = False) -> None:
         self.name = name
         self.bot = is_bot
+        self.id = 555
 
     def __str__(self) -> str:
         return self.name
@@ -407,6 +408,7 @@ class TestEvents:
         assert insert_args["artist"] == "Rick Astley"
         assert insert_args["duration"] == 213_000
         assert insert_args["added_by"] == "tester#0001"
+        assert insert_args["added_by_id"] == "555"
         assert insert_args["message_id"] == "777"
 
         save_card_args = send_card.await_args.args
@@ -638,3 +640,4 @@ class TestSlashCommands:
         msg = interaction.response.send_message.await_args.args[0]
         assert "Songs: **1**" in msg
         assert "Spotify: 1" in msg
+        assert "Contributors: **1**" in msg

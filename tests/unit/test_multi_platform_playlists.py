@@ -306,6 +306,54 @@ class TestServerScopedPlaylistVisibility:
             assert "Around the World" in (await client.get("/api/songs")).text
 
 
+def _spotify(track: str) -> list[SongLink]:
+    url = f"https://open.spotify.com/track/{track}"
+    return [
+        SongLink(platform=Platform.SPOTIFY, original_url=url, canonical_url=url, track_id=track)
+    ]
+
+
+class TestContributors:
+    async def test_counted_per_discord_user_under_their_latest_name(self):
+        first = await db.insert_song("A", "x", _spotify("a"), added_by="old_name", added_by_id="42")
+        await db.insert_song("B", "x", _spotify("b"), added_by="new_name", added_by_id="42")
+        # A different member who happens to share the display name.
+        await db.insert_song("C", "x", _spotify("c"), added_by="new_name", added_by_id="43")
+
+        stats = await db.get_stats()
+        assert stats["contributors"] == [
+            {"name": "new_name", "songs": 2},
+            {"name": "new_name", "songs": 1},
+        ]
+        songs = {s["id"]: s for s in await db.get_songs_newest_first()}
+        assert songs[first]["added_by"] == "new_name"
+
+    async def test_dashboard_songs_record_the_member_name(self):
+        from playlistbot.servers import save_user_guilds
+        from playlistbot.web import SESSION_COOKIE, _encode_session, app
+
+        await save_user_guilds(
+            "admin-1",
+            [{"id": "9001", "name": "Synthwave Guild", "permissions": str(0x8), "owner": False}],
+        )
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            client.cookies.set(
+                SESSION_COOKIE, _encode_session({"id": "admin-1", "username": "Alice"})
+            )
+            resp = await client.post(
+                "/api/servers/9001/songs",
+                json={
+                    "title": "Nightcall",
+                    "artist": "Kavinsky",
+                    "url": "https://open.spotify.com/track/0U0ldCRmgCqhVvD6ksG63j",
+                },
+            )
+        assert resp.status_code == 200
+        stats = await db.get_stats(guild_id="9001")
+        assert stats["contributors"] == [{"name": "Alice", "songs": 1}]
+
+
 class TestServerAdminPlaylistEditing:
     async def test_adding_a_link_that_is_not_music_is_rejected(self):
         from playlistbot.servers import save_user_guilds
