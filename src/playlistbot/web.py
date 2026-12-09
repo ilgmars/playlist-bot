@@ -660,7 +660,8 @@ async def api_add_server_song(request: Request, guild_id: str):
         title=title,
         artist=artist,
         links=links,
-        added_by=str(user["id"]),
+        added_by=user.get("username"),
+        added_by_id=str(user["id"]),
         channel_id=channel_id,
         guild_id=guild_id,
     )

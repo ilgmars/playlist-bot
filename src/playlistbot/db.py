@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS songs (
     links_json      TEXT NOT NULL DEFAULT '[]',
     playlist_ids_json TEXT NOT NULL DEFAULT '{}',
     added_by        TEXT,
+    added_by_id     TEXT,
     message_id      TEXT,
     channel_id      TEXT,
     guild_id        TEXT
@@ -114,20 +115,6 @@ INDEX_SQL = [
 ]
 
 
-# Older databases keyed dedup on the URL alone, so a link seen anywhere was skipped everywhere.
-_DEDUP_PER_SONG = """
-ALTER TABLE dedup RENAME TO dedup_old;
-CREATE TABLE dedup (
-    canonical_url TEXT NOT NULL,
-    song_id       TEXT NOT NULL,
-    added_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (canonical_url, song_id)
-);
-INSERT INTO dedup SELECT canonical_url, song_id, added_at FROM dedup_old;
-DROP TABLE dedup_old;
-"""
-
-
 def _now() -> str:
     return datetime.now(tz=UTC).isoformat()
 
@@ -165,24 +152,8 @@ async def init_db() -> None:
     """Create tables and indexes. Called once on startup."""
     async with aiosqlite.connect(DB_PATH) as conn:
         conn.row_factory = aiosqlite.Row
+        # ponytail: no migrations; nothing was deployed before this schema.
         await conn.executescript(SCHEMA)
-        cols = await conn.execute_fetchall("PRAGMA table_info(songs)")
-        col_names = {c["name"] for c in cols}
-        if "channel_id" not in col_names:
-            await conn.execute("ALTER TABLE songs ADD COLUMN channel_id TEXT")
-        if "guild_id" not in col_names:
-            await conn.execute("ALTER TABLE songs ADD COLUMN guild_id TEXT")
-        srv_cols = await conn.execute_fetchall("PRAGMA table_info(servers)")
-        srv_col_names = {c["name"] for c in srv_cols}
-        if "playlist_urls" not in srv_col_names:
-            await conn.execute(
-                "ALTER TABLE servers ADD COLUMN playlist_urls TEXT NOT NULL DEFAULT '{}'"
-            )
-        dedup_pk = [
-            c["name"] for c in await conn.execute_fetchall("PRAGMA table_info(dedup)") if c["pk"]
-        ]
-        if dedup_pk == ["canonical_url"]:
-            await conn.executescript(_DEDUP_PER_SONG)
         for idx in INDEX_SQL:
             await conn.execute(idx)
         await conn.commit()
@@ -193,6 +164,7 @@ async def insert_song(
     artist: str,
     links: list[SongLink],
     added_by: str | None = None,
+    added_by_id: str | None = None,
     message_id: str | None = None,
     album: str | None = None,
     duration: int | None = None,
@@ -210,8 +182,9 @@ async def insert_song(
         await db.execute(
             """INSERT INTO songs
             (id, title, artist, album, duration, status, created_at, updated_at,
-             links_json, playlist_ids_json, added_by, message_id, channel_id, guild_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+             links_json, playlist_ids_json, added_by, added_by_id, message_id, channel_id,
+             guild_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 song_id,
                 title,
@@ -224,11 +197,17 @@ async def insert_song(
                 links_json,
                 playlists_json,
                 added_by,
+                added_by_id,
                 message_id,
                 channel_id,
                 guild_id,
             ),
         )
+        if added_by_id and added_by:
+            # Earlier songs show the member's current name.
+            await db.execute(
+                "UPDATE songs SET added_by = ? WHERE added_by_id = ?", (added_by, added_by_id)
+            )
         for link in links:
             await db.execute(
                 "INSERT OR IGNORE INTO dedup (canonical_url, song_id, added_at) VALUES (?, ?, ?)",
@@ -280,7 +259,7 @@ async def _attach_votes(
 # split into per-filter queries if songs grows past ~100k rows.
 _SONGS_SQL = (
     "SELECT id, title, artist, album, duration, created_at, links_json, "
-    "playlist_ids_json, added_by, channel_id, guild_id FROM songs "
+    "playlist_ids_json, added_by, added_by_id, channel_id, guild_id FROM songs "
     "WHERE (?1 IS NULL OR channel_id = ?1) AND (?2 IS NULL OR guild_id = ?2) "
     "AND (?3 IS NULL OR guild_id IS NULL OR guild_id = '' "
     "     OR guild_id IN (SELECT value FROM json_each(?3))) "
@@ -318,6 +297,7 @@ async def get_songs_newest_first(
                 "links": json.loads(row["links_json"]),
                 "playlist_urls": json.loads(row["playlist_ids_json"]),
                 "added_by": row["added_by"],
+                "added_by_id": row["added_by_id"],
                 "channel_id": row["channel_id"],
                 "guild_id": row["guild_id"],
             }
@@ -565,12 +545,13 @@ async def get_stats(
         limit=500, channel_id=channel_id, guild_id=guild_id, guilds=guilds
     )
     platforms: dict[str, int] = {}
-    contributors: dict[str, int] = {}
+    members: dict[str, dict] = {}
     total_links = 0
     for song in songs:
-        added_by = song.get("added_by")
-        if added_by:
-            contributors[added_by] = contributors.get(added_by, 0) + 1
+        member = song.get("added_by_id") or song.get("added_by")
+        if member:
+            entry = members.setdefault(member, {"name": song.get("added_by"), "songs": 0})
+            entry["songs"] += 1
         for link in song.get("links", []):
             plat = link.get("platform", "unknown")
             platforms[plat] = platforms.get(plat, 0) + 1
@@ -580,5 +561,5 @@ async def get_stats(
         "total_links": total_links,
         "total_votes": sum(int(s.get("vote_count", 0)) for s in songs),
         "platforms": platforms,
-        "contributors": contributors,
+        "contributors": sorted(members.values(), key=lambda m: -m["songs"]),
     }

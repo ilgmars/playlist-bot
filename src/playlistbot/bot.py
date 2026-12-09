@@ -179,6 +179,7 @@ async def _save_and_sync_songs(
             duration=meta.duration_ms,
             links=[_parsed_to_model(link, message)],
             added_by=str(message.author),
+            added_by_id=str(message.author.id),
             message_id=str(message.id),
             channel_id=channel_id,
             guild_id=guild_id,
@@ -353,7 +354,7 @@ async def playlist_stats_cmd(interaction: Interaction) -> None:
     stats = await get_stats(channel_id=channel_id)
 
     breakdown = ", ".join(f"{plat.capitalize()}: {cnt}" for plat, cnt in stats["platforms"].items())
-    contrib_count = len(stats["contributors"]) if isinstance(stats["contributors"], dict) else 0
+    contrib_count = len(stats["contributors"])
     msg = (
         f"**Playlist Stats**\n"
         f"• Songs: **{stats['total_songs']}**\n"
