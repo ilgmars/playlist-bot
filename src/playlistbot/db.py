@@ -175,15 +175,11 @@ async def insert_song(
     """Insert a song and its dedup links. Returns the song id."""
     song_id = str(uuid.uuid4())
     now = _now()
-    links_json = _serialize_links(links)
-    playlists_json = json.dumps(playlist_ids or {})
-
     async with get_db() as db:
         await db.execute(
             """INSERT INTO songs
-            (id, title, artist, album, duration, status, created_at, updated_at,
-             links_json, playlist_ids_json, added_by, added_by_id, message_id, channel_id,
-             guild_id)
+            (id, title, artist, album, duration, status, created_at, updated_at, links_json,
+             playlist_ids_json, added_by, added_by_id, message_id, channel_id, guild_id)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 song_id,
@@ -194,8 +190,8 @@ async def insert_song(
                 SongStatus.ENRICHED.value,
                 now,
                 now,
-                links_json,
-                playlists_json,
+                _serialize_links(links),
+                json.dumps(playlist_ids or {}),
                 added_by,
                 added_by_id,
                 message_id,
@@ -208,11 +204,10 @@ async def insert_song(
             await db.execute(
                 "UPDATE songs SET added_by = ? WHERE added_by_id = ?", (added_by, added_by_id)
             )
-        for link in links:
-            await db.execute(
-                "INSERT OR IGNORE INTO dedup (canonical_url, song_id, added_at) VALUES (?, ?, ?)",
-                (link.canonical_url, song_id, now),
-            )
+        await db.executemany(
+            "INSERT OR IGNORE INTO dedup (canonical_url, song_id, added_at) VALUES (?, ?, ?)",
+            [(link.canonical_url, song_id, now) for link in links],
+        )
         await db.commit()
     return song_id
 
