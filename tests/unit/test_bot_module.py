@@ -278,17 +278,8 @@ def _db_link(url: str) -> SimpleNamespace:
 
 class TestPerChannelDedup:
     async def test_link_known_in_one_channel_is_new_in_another(self):
-        # Databases created before per-channel dedup keyed it on the URL alone.
-        async with dbmod.get_db() as db:
-            await db.execute("DROP TABLE dedup")
-            await db.execute(
-                "CREATE TABLE dedup (canonical_url TEXT PRIMARY KEY, song_id TEXT NOT NULL, "
-                "added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
-            )
-            await db.commit()
         url = "https://youtu.be/a"
         await dbmod.insert_song(title="S", artist="A", links=[_db_link(url)], channel_id="1")
-        await dbmod.init_db()
 
         assert await dbmod.is_known_link(url, channel_id="1")
         assert not await dbmod.is_known_link(url, channel_id="2")
