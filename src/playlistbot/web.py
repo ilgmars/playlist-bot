@@ -172,6 +172,7 @@ def _render_vote_button(
 
 def _render_badge(lnk: dict[str, Any]) -> str:
     raw = str(lnk.get("platform", "unknown"))
+    raw = "soundcloud" if raw == "sound_cloud" else raw
     plat = html.escape(raw, quote=True)
     url = html.escape(str(lnk.get("original_url", "")), quote=True)
     label = html.escape(_PLATFORM_LABELS.get(raw, raw.capitalize()))

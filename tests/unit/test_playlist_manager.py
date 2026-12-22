@@ -403,6 +403,20 @@ class TestM3uExport:
         assert "Skip Me" not in m3u
         assert out_file.read_text(encoding="utf-8") == m3u
 
+    @pytest.mark.parametrize("stored", ["sound_cloud", "soundcloud"])
+    def test_soundcloud_preference_matches_either_stored_spelling(self, stored):
+        sc_url = "https://soundcloud.com/majorlazertv/keep-it-168"
+        song = {
+            "title": "Keep It 168",
+            "artist": "Major Lazer",
+            "links": [
+                {"platform": "youtube", "original_url": "https://youtu.be/abc12345678"},
+                {"platform": stored, "original_url": sc_url},
+            ],
+        }
+        m3u = pl.generate_m3u([song], preferred_platform="soundcloud")
+        assert m3u.splitlines()[-1] == sc_url
+
 
 class TestBackoffHelper:
     def test_retries_on_429_and_respects_retry_after(self, monkeypatch):

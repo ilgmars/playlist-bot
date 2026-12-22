@@ -80,6 +80,9 @@ def generate_m3u(
 ) -> str:
     """Generate an Extended M3U (.m3u) playlist string from collected songs."""
     lines = ["#EXTM3U", f"#PLAYLIST:{_clean_m3u_line(title)}"]
+    match_set = {preferred_platform}
+    if preferred_platform == "soundcloud":
+        match_set.add("sound_cloud")
     for song in songs:
         links = song.get("links") or []
         if not links:
@@ -87,7 +90,7 @@ def generate_m3u(
         chosen_url = links[0].get("original_url", "")
         if preferred_platform:
             for link in links:
-                if link.get("platform") == preferred_platform and link.get("original_url"):
+                if link.get("platform") in match_set and link.get("original_url"):
                     chosen_url = link["original_url"]
                     break
         if not chosen_url:
