@@ -106,6 +106,22 @@ class TestYoutubeFetcher:
         monkeypatch.setattr(meta.yt_dlp, "YoutubeDL", _fake_ytdlp(error=RuntimeError("boom")))
         assert await fetch_youtube_metadata("https://youtu.be/x") is None
 
+    @pytest.mark.asyncio
+    async def test_link_with_list_param_resolves_single_video(self, monkeypatch):
+        """yt-dlp walks the whole playlist for watch?v=ID&list=... unless noplaylist is set."""
+
+        class PlaylistAwareYDL(_fake_ytdlp()):
+            def extract_info(self, url, download=False):
+                if self.opts.get("noplaylist"):
+                    return {"title": "Song", "artist": "Artist"}
+                return {"_type": "playlist", "title": "My Mix", "uploader": "Curator"}
+
+        monkeypatch.setattr(meta.yt_dlp, "YoutubeDL", PlaylistAwareYDL)
+        result = await fetch_youtube_metadata(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1234567890"
+        )
+        assert (result.title, result.artist) == ("Song", "Artist")
+
 
 class TestSpotifyFetcher:
     @pytest.mark.asyncio

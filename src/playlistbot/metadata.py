@@ -50,6 +50,7 @@ _yt_dlp_opts: dict[str, Any] = {
     "no_warnings": True,
     "skip_download": True,
     "extract_flat": False,
+    "noplaylist": True,
 }
 
 
