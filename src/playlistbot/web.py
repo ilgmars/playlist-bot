@@ -11,6 +11,8 @@ import os
 import re
 import secrets
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -29,6 +31,7 @@ from .db import (
     get_song_by_id,
     get_songs_newest_first,
     get_stats,
+    init_db,
     insert_song,
     toggle_vote,
     update_song_metadata,
@@ -50,7 +53,14 @@ from .servers import (
     validate_server_config_payload,
 )
 
-app = FastAPI(title="Playlist Bot Dashboard", version="0.1.0")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    await init_db()
+    yield
+
+
+app = FastAPI(title="Playlist Bot Dashboard", version="0.1.0", lifespan=_lifespan)
 
 _template_dir = Path(__file__).resolve().parent / "templates"
 _static_dir = Path(__file__).resolve().parent / "static"
