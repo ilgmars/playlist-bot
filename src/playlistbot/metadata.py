@@ -162,11 +162,11 @@ async def fetch_spotify_metadata(
         if resp.status_code == 200:
             data = resp.json()
             title = data.get("title", "")
-            parts = title.rsplit(" - ", 1)
-            if len(parts) == 2:
+            if title:
+                parts = title.rsplit(" - ", 1)
                 return TrackInfo(
                     title=parts[0],
-                    artist=parts[1],
+                    artist=parts[1] if len(parts) == 2 else "Unknown",
                     source_url=spotify_url,
                     source_platform=Platform.SPOTIFY,
                 )
