@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import runpy
+import subprocess
 import sys
 import types
 from unittest.mock import MagicMock
@@ -152,6 +154,32 @@ class TestAllRole:
         module.Process.assert_not_called()
         process.start.assert_not_called()
         run_bot_stub.assert_not_called()
+
+    def test_bot_crash_exits_while_web_is_running(self):
+        # Real processes: the hang came from multiprocessing joining the web child at exit.
+        script = """
+import multiprocessing, sys, time, types
+import playlistbot.__main__ as mainmod
+
+def run_bot(token):
+    raise RuntimeError("bot crashed")
+
+multiprocessing.set_start_method("fork")
+sys.modules["playlistbot.bot"] = types.SimpleNamespace(run_bot=run_bot)
+mainmod._run_web = lambda: time.sleep(30)
+mainmod.main()
+"""
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, "-c", script],
+            env={**os.environ, "ROLE": "all", "DISCORD_TOKEN": "token-abc"},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+
+        assert result.returncode == 1
+        assert "bot crashed" in result.stderr
 
 
 class TestUnknownRole:

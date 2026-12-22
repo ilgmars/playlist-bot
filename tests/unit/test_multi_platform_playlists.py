@@ -284,6 +284,39 @@ class TestServerScopedPlaylistVisibility:
                 ):
                     assert (await client.get(path)).status_code in (401, 403), (viewer, path)
 
+    async def test_synced_playlists_of_other_servers_are_hidden(self):
+        from playlistbot.servers import save_user_guilds
+        from playlistbot.web import SESSION_COOKIE, _encode_session, app
+
+        await _seed_multi_platform_songs()
+        own = "https://open.spotify.com/playlist/own"
+        foreign = "https://open.spotify.com/playlist/foreign"
+        await db.save_playlist_state("1001", Platform.SPOTIFY, "own", own)
+        await db.save_playlist_state("2002", Platform.SPOTIFY, "foreign", foreign)
+        await save_user_guilds(
+            "member-9001",
+            [{"id": "9001", "name": "Synthwave Guild", "permissions": "0", "owner": False}],
+        )
+
+        async def synced_url(client: AsyncClient, query: str) -> str | None:
+            playlists = (await client.get(f"/api/playlists{query}")).json()["playlists"]
+            redirect = await client.get(f"/playlists/spotify{query}", follow_redirects=False)
+            assert redirect.headers.get("location") == playlists["spotify"]["open_url"], query
+            return playlists["spotify"]["playlist_url"]
+
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            for query in ("", "?channel_id=1001", "?channel_id=2002"):
+                assert await synced_url(client, query) is None, query
+
+            client.cookies.set(
+                SESSION_COOKIE, _encode_session({"id": "member-9001", "username": "v"})
+            )
+            for query in ("", "?guild_id=9001", "?channel_id=1001"):
+                assert await synced_url(client, query) == own, query
+            for query in ("?channel_id=2002", "?guild_id=9001&channel_id=2002"):
+                assert await synced_url(client, query) is None, query
+
     async def test_anonymous_visitor_sees_no_servers(self):
         from playlistbot.servers import upsert_server_profile
         from playlistbot.web import app
@@ -390,12 +423,42 @@ class TestServerAdminPlaylistEditing:
         assert resp.status_code == 400
         assert await db.get_songs_newest_first(guild_id="9001") == []
 
+    async def test_admin_cannot_add_a_song_to_another_servers_channel(self):
+        from playlistbot.servers import save_user_guilds, sync_guild_channels
+        from playlistbot.web import SESSION_COOKIE, _encode_session, app
+
+        await save_user_guilds(
+            "admin-1",
+            [{"id": "9001", "name": "Synthwave Guild", "permissions": str(0x8), "owner": False}],
+        )
+        await sync_guild_channels("9001", [{"id": "1001", "name": "synthwave"}])
+        await sync_guild_channels("9002", [{"id": "2002", "name": "metal-only"}])
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            client.cookies.set(SESSION_COOKIE, _encode_session({"id": "admin-1", "username": "a"}))
+            for channel_id in ("2002", "unknown"):
+                resp = await client.post(
+                    "/api/servers/9001/songs",
+                    json={
+                        "title": "Nightcall",
+                        "url": "https://open.spotify.com/track/0U0ldCRmgCqhVvD6ksG63j",
+                        "channel_id": channel_id,
+                    },
+                )
+                assert resp.status_code == 400
+        assert await db.get_songs_newest_first() == []
+
     async def test_server_admin_can_edit_playlist_urls_and_add_edit_delete_songs(self):
-        from playlistbot.servers import save_user_guilds, upsert_server_profile
+        from playlistbot.servers import (
+            save_user_guilds,
+            sync_guild_channels,
+            upsert_server_profile,
+        )
         from playlistbot.web import SESSION_COOKIE, _encode_session, app
 
         s1, _, _ = await _seed_multi_platform_songs()
         await upsert_server_profile(guild_id="9001", name="Synthwave Guild")
+        await sync_guild_channels("9001", [{"id": "1001", "name": "synthwave"}])
         await save_user_guilds(
             "member-1",
             [{"id": "9001", "name": "Synthwave Guild", "permissions": "0", "owner": False}],

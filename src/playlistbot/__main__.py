@@ -50,7 +50,8 @@ def main():
 
         from .bot import run_bot
 
-        p = multiprocessing.Process(target=_run_web)
+        # A non-daemon child is joined at exit, so a crashed bot would never be restarted.
+        p = multiprocessing.Process(target=_run_web, daemon=True)
         p.start()
         run_bot(token)
     else:
