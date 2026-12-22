@@ -46,7 +46,7 @@ Tests run on Jenkins (`pytest` inside the `test` image stage) for every pull req
 | `BOT_ADMIN_IDS` | Comma-separated Discord user IDs allowed to manage any guild profile |
 | `CF_TUNNEL_TOKEN` | Cloudflare Tunnel token (`docker compose --profile cloudflared up -d`) |
 | `SESSION_SECRET` | HMAC secret for signing session cookies |
-| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | Optional Spotify API credentials |
-| `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` | Optional YouTube Data API v3 OAuth credentials |
+| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` / `SPOTIFY_REFRESH_TOKEN` | Optional Spotify API credentials (token scopes: `playlist-modify-public playlist-modify-private`) |
+| `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` / `YOUTUBE_REFRESH_TOKEN` | Optional YouTube Data API v3 OAuth credentials (token scope: `https://www.googleapis.com/auth/youtube.force-ssl`) |
 | `DB_PATH` | SQLite database path (default: `/data/playlistbot.db`) |
 | `ROLE` | `web`, `bot` or `all` (default: `all` when `DISCORD_TOKEN` is set, else `web`) |

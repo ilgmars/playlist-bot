@@ -17,7 +17,7 @@ from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 from spotipy import Spotify
-from spotipy.oauth2 import SpotifyOAuth
+from spotipy.oauth2 import SpotifyOAuth, SpotifyOauthError
 
 from .link_parser import ParsedLink, Platform
 
@@ -258,11 +258,26 @@ class PlaylistManager:
         if self._youtube_creds is not None:
             return self._build_youtube_client()
 
+        refresh_token = os.environ.get("YOUTUBE_REFRESH_TOKEN")
+        if refresh_token:
+            self._youtube_creds = Credentials(
+                None,
+                refresh_token=refresh_token,
+                token_uri="https://oauth2.googleapis.com/token",
+                client_id=os.environ.get("YOUTUBE_CLIENT_ID"),
+                client_secret=os.environ.get("YOUTUBE_CLIENT_SECRET"),
+                scopes=_YT_SCOPES,
+            )
+            return self._build_youtube_client()
+
         creds_path = os.environ.get("YOUTUBE_CLIENT_SECRETS")
         token_path = os.environ.get("YOUTUBE_TOKEN_PATH", "/data/youtube_token.json")
 
         if not creds_path:
-            log.warning("YOUTUBE_CLIENT_SECRETS not set — YouTube playlist ops disabled")
+            log.warning(
+                "YOUTUBE_REFRESH_TOKEN and YOUTUBE_CLIENT_SECRETS not set"
+                " — YouTube playlist ops disabled"
+            )
             return None
 
         try:
@@ -374,7 +389,15 @@ class PlaylistManager:
             cache_path=token_path,
         )
 
-        token_info = sp_oauth.get_cached_token()
+        refresh_token = os.environ.get("SPOTIFY_REFRESH_TOKEN")
+        try:
+            token_info = sp_oauth.get_cached_token()
+            if not token_info and refresh_token:
+                token_info = sp_oauth.refresh_access_token(refresh_token)
+        except SpotifyOauthError as e:
+            log.error("Spotify token refresh failed: %s", e)
+            return None
+
         if not token_info or sp_oauth.is_token_expired(token_info):
             # First run - would need to visit the auth URL
             if not token_info:
