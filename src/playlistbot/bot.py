@@ -398,12 +398,15 @@ async def _get_playlist_id(channel_id: str, platform: Platform) -> str | None:
         if rows:
             return rows[0]["playlist_id"]
 
-    if platform == Platform.SPOTIFY:
-        pid = playlist_mgr.create_spotify_playlist(channel_id)
-    elif platform == Platform.YOUTUBE:
-        pid = playlist_mgr._get_or_create_youtube_playlist(channel_id)
-    else:
-        pid = None
+    pid = None
+    try:
+        if platform == Platform.SPOTIFY:
+            pid = playlist_mgr.create_spotify_playlist(channel_id)
+        elif platform == Platform.YOUTUBE:
+            pid = playlist_mgr._get_or_create_youtube_playlist(channel_id)
+    except Exception as e:
+        # A bad token or exhausted quota must not stop bot startup or message handling.
+        log.error("Could not create %s playlist for %s: %s", platform.value, channel_id, e)
 
     if pid:
         url = (

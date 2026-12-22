@@ -226,6 +226,12 @@ class TestPlaylistLookups:
             == "https://youtube.com/playlist?list=PL-yt"
         )
 
+    async def test_playlist_creation_error_returns_none(self, monkeypatch):
+        create = MagicMock(side_effect=RuntimeError("invalid_grant"))
+        monkeypatch.setattr(botmod.playlist_mgr, "_get_or_create_youtube_playlist", create)
+
+        assert await botmod._get_playlist_id("chan-2", Platform.YOUTUBE) is None
+
     async def test_unsupported_platform_returns_none(self):
         assert await botmod._get_playlist_id("chan-3", Platform.APPLE_MUSIC) is None
         assert await botmod._get_playlist_url("chan-3", Platform.APPLE_MUSIC) is None
