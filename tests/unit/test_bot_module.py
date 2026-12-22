@@ -61,7 +61,7 @@ def _message(
         content=content,
         id=message_id,
         author=_Author(author, is_bot),
-        channel=SimpleNamespace(id=channel_id, threads=[], create_thread=AsyncMock()),
+        channel=MagicMock(spec=discord.TextChannel, id=channel_id, threads=[]),
     )
 
 
@@ -416,6 +416,30 @@ class TestEvents:
         assert state_args["total_songs"] == 1
         assert state_args["latest_title"] == "Never Gonna Give You Up"
         assert state_args["latest_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+    @pytest.mark.parametrize(
+        "channel_type", [discord.TextChannel, discord.DMChannel, discord.Thread]
+    )
+    async def test_on_message_saves_song_when_thread_card_unavailable(
+        self, monkeypatch, channel_type
+    ):
+        """No thread permission, a DM, or a thread: the song is stored anyway."""
+        monkeypatch.setattr(botmod.bot, "process_commands", AsyncMock())
+        meta = SimpleNamespace(title="T", artist="A", album=None, duration_ms=None)
+        monkeypatch.setattr(botmod, "extract_metadata", AsyncMock(return_value=meta))
+        monkeypatch.setattr(botmod, "_get_playlist_id", AsyncMock(return_value=None))
+        message = _message("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        if channel_type is discord.TextChannel:
+            message.channel.create_thread.side_effect = discord.Forbidden(
+                SimpleNamespace(status=403, reason="Forbidden"), "Missing Permissions"
+            )
+        else:
+            message.channel = MagicMock(spec=channel_type, id=42)
+
+        await botmod.on_message(message)
+
+        songs = await dbmod.get_songs_newest_first(channel_id="42")
+        assert [song["title"] for song in songs] == ["T"]
 
     async def test_on_message_playlist_success_records_playlist_url(self, monkeypatch):
         monkeypatch.setattr(botmod.bot, "process_commands", AsyncMock())
