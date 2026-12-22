@@ -654,6 +654,9 @@ async def api_add_server_song(request: Request, guild_id: str):
     channel_id = str(payload.get("channel_id") or "").strip() or None
     if not title or len(title) > 120 or not url.startswith("https://"):
         return JSONResponse({"error": "Valid title and https:// URL required"}, status_code=400)
+    # The bot reads songs by channel_id alone, so a foreign channel would leak into that server.
+    if channel_id and channel_id not in {c["id"] for c in await get_guild_channels(guild_id)}:
+        return JSONResponse({"error": "Channel does not belong to this server"}, status_code=400)
 
     parsed = extract_links(url)
     if not parsed:
