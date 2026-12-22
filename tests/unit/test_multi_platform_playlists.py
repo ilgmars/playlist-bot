@@ -284,6 +284,23 @@ class TestServerScopedPlaylistVisibility:
                 ):
                     assert (await client.get(path)).status_code in (401, 403), (viewer, path)
 
+    async def test_anonymous_visitor_sees_no_servers(self):
+        from playlistbot.servers import upsert_server_profile
+        from playlistbot.web import app
+
+        await upsert_server_profile(guild_id="9002", name="Secret Metal Guild")
+
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            r_srvs = await client.get("/api/servers")
+            assert r_srvs.status_code == 200
+            assert r_srvs.json() == {"servers": []}
+
+            r_index = await client.get("/")
+            assert r_index.status_code == 200
+            assert "Secret Metal Guild" not in r_index.text
+            assert "9002" not in r_index.text
+
     async def test_member_sees_their_server_when_other_servers_post_more(self):
         from playlistbot.servers import save_user_guilds
         from playlistbot.web import SESSION_COOKIE, _encode_session, app
