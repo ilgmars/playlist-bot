@@ -540,7 +540,8 @@ async def _load_platform_playlists(
     songs = await get_songs_newest_first(
         limit=500, channel_id=channel_id, guild_id=guild_id, guilds=allowed_guilds
     )
-    synced = await get_playlists(channel_id)
+    visible = await get_channels(guild_id=guild_id, guilds=allowed_guilds)
+    synced = [p for p in await get_playlists(channel_id) if p["channel_id"] in visible]
     custom: dict[str, str] = {}
     if guild_id and is_valid_id(guild_id):
         prof = await get_server_profile(guild_id)
