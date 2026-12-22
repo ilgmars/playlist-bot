@@ -157,6 +157,19 @@ class TestSongsApi:
         assert ch_resp.status_code == 200
         assert "chan-x" in ch_resp.json()["channels"]
 
+    @pytest.mark.asyncio
+    async def test_soundcloud_badge_uses_web_spelling_and_label(self, client):
+        url = "https://soundcloud.com/majorlazertv/keep-it-168"
+        await insert_song(
+            title="Keep It 168",
+            artist="Major Lazer",
+            links=[SongLink(platform=Platform.SOUND_CLOUD, original_url=url, canonical_url=url)],
+            channel_id="chan-sc",
+        )
+        resp = client.get("/api/songs")
+        assert 'data-platform="soundcloud"' in resp.text
+        assert ">SoundCloud</a>" in resp.text
+
 
 class TestDiscordAuthAndVoting:
     def test_auth_me_unauthenticated(self, client):
