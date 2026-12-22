@@ -274,9 +274,7 @@ async def on_message(message: Message):
     if not new_links:
         return
 
-    channel: TextChannel = message.channel  # type: ignore[assignment]
     metadatas = await asyncio.gather(*(extract_metadata(link) for link in new_links))
-    thread = await _get_or_create_thread(channel, "playlist-track") if thread_card else None
     saved_songs = await _save_and_sync_songs(
         new_links,
         metadatas,
@@ -285,8 +283,13 @@ async def on_message(message: Message):
         guild_id=guild_id,
         auto_sync=auto_sync,
     )
-    if saved_songs and thread is not None:
-        await _update_thread_card(thread, channel_id, saved_songs[-1])
+    # DMs and threads cannot hold a thread card.
+    if saved_songs and thread_card and isinstance(message.channel, TextChannel):
+        try:
+            thread = await _get_or_create_thread(message.channel, "playlist-track")
+            await _update_thread_card(thread, channel_id, saved_songs[-1])
+        except Exception:
+            log.exception("Songs saved, but the thread card failed in channel %s", channel_id)
 
 
 @bot.tree.command(name="playlist-create", description="Create or ensure playlists for this channel")

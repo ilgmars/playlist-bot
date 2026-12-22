@@ -15,8 +15,9 @@ from .models import Platform
 
 # View Channels (1024) | Send Messages (2048) | Embed Links (16384)
 # | Read Message History (65536) | Add Reactions (64)
+# | Create Public Threads (34359738368) | Create Private Threads (68719476736)
 # | Send Messages in Threads (274877906944)
-BOT_INVITE_PERMISSIONS = 274877990976
+BOT_INVITE_PERMISSIONS = 377957207104
 _PERM_ADMIN = 0x8
 _PERM_MANAGE_GUILD = 0x20
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")

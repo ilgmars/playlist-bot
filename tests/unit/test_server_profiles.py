@@ -6,6 +6,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import discord
 import pytest
 from fastapi.testclient import TestClient
 
@@ -19,6 +20,7 @@ from playlistbot.db import (
 )
 from playlistbot.metadata import TrackInfo
 from playlistbot.models import Platform, SongLink
+from playlistbot.servers import BOT_INVITE_PERMISSIONS
 from playlistbot.web import SESSION_COOKIE, _encode_session, app
 
 
@@ -320,6 +322,13 @@ class TestBotMultiServerBehavior:
 
 
 class TestWebServerConfigAndInviteApi:
+    def test_invite_requests_permissions_for_thread_card(self):
+        perms = discord.Permissions(BOT_INVITE_PERMISSIONS)
+        assert perms.view_channel
+        assert perms.create_public_threads
+        assert perms.create_private_threads
+        assert perms.send_messages_in_threads
+
     def test_invite_endpoints(self, client, monkeypatch):
         monkeypatch.delenv("DISCORD_CLIENT_ID", raising=False)
         assert client.get("/api/invite").status_code == 503
