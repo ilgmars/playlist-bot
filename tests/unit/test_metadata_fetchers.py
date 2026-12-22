@@ -165,6 +165,15 @@ class TestSpotifyFetcher:
             return_value=httpx.Response(200, json={"title": "Song"})
         )
         result = await fetch_spotify_metadata(SPOTIFY_URL)
+        assert (result.title, result.artist) == ("Song", "Unknown")
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_oembed_empty_title(self):
+        respx.get("https://open.spotify.com/oembed").mock(
+            return_value=httpx.Response(200, json={"title": ""})
+        )
+        result = await fetch_spotify_metadata(SPOTIFY_URL)
         assert result.title == "Unknown (Spotify)"
 
     @pytest.mark.asyncio
