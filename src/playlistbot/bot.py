@@ -79,7 +79,12 @@ async def _resolve_guild_policy(
         allowed_chans = srv_chans if srv_chans else _get_allowed_channels()
         if allowed_chans and channel_id not in allowed_chans:
             return False, guild_id, set(), False, False
-        enabled_plats = {str(p) for p in (prof.get("enabled_platforms") or []) if p}
+        # Frontend stores "soundcloud"; the parser emits "sound_cloud". Normalize to match.
+        enabled_plats = {
+            "sound_cloud" if str(p) == "soundcloud" else str(p)
+            for p in (prof.get("enabled_platforms") or [])
+            if p
+        }
         auto_sync = bool(prof.get("auto_sync_playlists", True))
         thread_card = bool(prof.get("thread_card_enabled", True))
         return True, guild_id, enabled_plats, auto_sync, thread_card

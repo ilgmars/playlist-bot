@@ -301,6 +301,48 @@ class TestBotMultiServerBehavior:
         assert songs[0]["title"] == "Filtered Track"
 
     @pytest.mark.asyncio
+    async def test_bot_accepts_soundcloud_platform_filter_from_frontend(self):
+        """The web config checkbox sends 'soundcloud'; the parser emits 'sound_cloud'."""
+        import playlistbot.bot as botmod
+        from playlistbot.servers import upsert_server_profile
+
+        await upsert_server_profile(
+            guild_id="778",
+            name="SoundCloud Server",
+            enabled_platforms=["soundcloud"],
+            auto_sync_playlists=False,
+            thread_card_enabled=False,
+        )
+
+        msg = MagicMock()
+        msg.id = 9002
+        msg.author.bot = False
+        msg.guild = SimpleNamespace(id=778, name="SoundCloud Server")
+        msg.channel = MagicMock()
+        msg.channel.id = 600
+        msg.content = "https://soundcloud.com/majorlazertv/keep-it-168"
+
+        fake_meta = TrackInfo(
+            title="Keep It",
+            artist="Major Lazer",
+            source_url="https://soundcloud.com/majorlazertv/keep-it-168",
+            source_platform=Platform.SOUND_CLOUD,
+        )
+
+        with (
+            patch.object(botmod.bot, "process_commands", new_callable=AsyncMock),
+            patch.object(
+                botmod, "extract_metadata", AsyncMock(return_value=fake_meta)
+            ) as meta_mock,
+        ):
+            await botmod.on_message(msg)
+            meta_mock.assert_called_once()
+
+        songs = await get_songs_newest_first(guild_id="778")
+        assert len(songs) == 1
+        assert songs[0]["title"] == "Keep It"
+
+    @pytest.mark.asyncio
     async def test_on_guild_join_registers_guild_and_channels(self):
         import playlistbot.bot as botmod
         from playlistbot.servers import get_guild_channels, get_server_profile
