@@ -15,8 +15,9 @@ from .models import Platform
 
 # View Channels (1024) | Send Messages (2048) | Embed Links (16384)
 # | Read Message History (65536) | Add Reactions (64)
+# | Create Public Threads (34359738368) | Create Private Threads (68719476736)
 # | Send Messages in Threads (274877906944)
-BOT_INVITE_PERMISSIONS = 274877990976
+BOT_INVITE_PERMISSIONS = 377957207104
 _PERM_ADMIN = 0x8
 _PERM_MANAGE_GUILD = 0x20
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -346,30 +347,24 @@ def _merge_server_rows(
 
 
 async def list_servers(user: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Return servers visible to the user (or all servers when user=None for internal queries)."""
-    uid = str(user["id"]) if user and user.get("id") else None
+    """Return servers visible to the user; logged-out visitors see none."""
+    if not user or not user.get("id"):
+        return []
     async with get_db() as db:
         srv_rows = await db.execute_fetchall("SELECT * FROM servers ORDER BY name")
         song_guilds = await db.execute_fetchall(
             "SELECT DISTINCT guild_id FROM songs WHERE guild_id IS NOT NULL AND guild_id != ''"
         )
-        ug_rows = (
-            await db.execute_fetchall(
-                "SELECT * FROM user_guilds WHERE user_id = ? ORDER BY guild_name",
-                (uid,),
-            )
-            if uid
-            else []
+        ug_rows = await db.execute_fetchall(
+            "SELECT * FROM user_guilds WHERE user_id = ? ORDER BY guild_name",
+            (str(user["id"]),),
         )
 
     by_id, member_gids = _merge_server_rows(srv_rows, song_guilds, ug_rows)
-    if user and uid:
-        is_bot_admin = _is_global_admin(user)
-        if is_bot_admin:
-            for entry in by_id.values():
-                entry["can_manage"] = True
-        else:
-            return [v for k, v in by_id.items() if k in member_gids]
+    if not _is_global_admin(user):
+        return [v for k, v in by_id.items() if k in member_gids]
+    for entry in by_id.values():
+        entry["can_manage"] = True
     return list(by_id.values())
 
 

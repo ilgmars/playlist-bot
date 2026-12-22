@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from spotipy.oauth2 import SpotifyOauthError
 
 from playlistbot import playlist as pl
 from playlistbot.link_parser import ParsedLink, Platform
@@ -101,6 +102,20 @@ class TestEnsureYoutube:
 
         assert pl.PlaylistManager()._ensure_youtube() is None
 
+    def test_refresh_token_from_env_builds_client(self, monkeypatch):
+        monkeypatch.delenv("YOUTUBE_CLIENT_SECRETS", raising=False)
+        monkeypatch.setenv("YOUTUBE_CLIENT_ID", "yt-id")
+        monkeypatch.setenv("YOUTUBE_CLIENT_SECRET", "yt-secret")
+        monkeypatch.setenv("YOUTUBE_REFRESH_TOKEN", "yt-rt")
+        mgr = pl.PlaylistManager()
+        monkeypatch.setattr(mgr, "_build_youtube_client", MagicMock(return_value="client"))
+
+        assert mgr._ensure_youtube() == "client"
+        creds = mgr._youtube_creds
+        assert (creds.client_id, creds.client_secret) == ("yt-id", "yt-secret")
+        assert creds.refresh_token == "yt-rt"
+        assert creds.token_uri == "https://oauth2.googleapis.com/token"
+
 
 class TestYoutubePlaylistOps:
     def test_create_playlist_without_client_returns_none(self, monkeypatch):
@@ -195,6 +210,34 @@ class TestEnsureSpotify:
 
         assert pl.PlaylistManager()._ensure_spotify() is spotify_client
         oauth.refresh_access_token.assert_not_called()
+
+    def test_refresh_token_from_env_used_without_cached_token(self, monkeypatch):
+        monkeypatch.setenv("SPOTIFY_CLIENT_ID", "id")
+        monkeypatch.setenv("SPOTIFY_CLIENT_SECRET", "secret")
+        monkeypatch.setenv("SPOTIFY_REFRESH_TOKEN", "env-rt")
+
+        oauth = MagicMock()
+        oauth.get_cached_token.return_value = None
+        oauth.refresh_access_token.return_value = {"access_token": "new"}
+        oauth.is_token_expired.return_value = False
+        monkeypatch.setattr(pl, "SpotifyOAuth", MagicMock(return_value=oauth))
+        spotify_client = MagicMock()
+        monkeypatch.setattr(pl, "Spotify", MagicMock(return_value=spotify_client))
+
+        assert pl.PlaylistManager()._ensure_spotify() is spotify_client
+        oauth.refresh_access_token.assert_called_once_with("env-rt")
+
+    def test_rejected_refresh_token_returns_none(self, monkeypatch):
+        monkeypatch.setenv("SPOTIFY_CLIENT_ID", "id")
+        monkeypatch.setenv("SPOTIFY_CLIENT_SECRET", "secret")
+        monkeypatch.setenv("SPOTIFY_REFRESH_TOKEN", "revoked")
+
+        oauth = MagicMock()
+        oauth.get_cached_token.return_value = None
+        oauth.refresh_access_token.side_effect = SpotifyOauthError("invalid_grant")
+        monkeypatch.setattr(pl, "SpotifyOAuth", MagicMock(return_value=oauth))
+
+        assert pl.PlaylistManager()._ensure_spotify() is None
 
 
 class TestSpotifyPlaylistOps:

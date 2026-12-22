@@ -161,6 +161,11 @@ class TestNonMusicLinks:
         link = parse_link("https://discord.gg/abc123")
         assert link is None
 
+    def test_platform_url_embedded_in_another_url(self):
+        # The metadata fetchers GET original_url, so a match here would be SSRF.
+        assert parse_link("https://evil.test/?u=https://tidal.com/track/1") is None
+        assert extract_links("http://169.254.169.254/?x=https://tidal.com/track/1") == []
+
 
 class TestExtractLinks:
     def test_multiple_links_in_text(self):

@@ -40,6 +40,14 @@ class TestHealthz:
         assert resp.json() == {"status": "ok"}
 
 
+class TestFreshDatabase:
+    def test_startup_creates_schema(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("playlistbot.db.DB_PATH", str(tmp_path / "fresh.db"))
+        with TestClient(app) as client:
+            for path in ("/", "/api/songs", "/api/stats", "/api/servers"):
+                assert client.get(path).status_code == 200, path
+
+
 class TestIndexPage:
     def test_index_returns_html(self, client):
         resp = client.get("/")

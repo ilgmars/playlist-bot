@@ -211,7 +211,7 @@ def normalize_url(platform: Platform, match: re.Match[str], original: str) -> st
 def parse_link(url: str) -> ParsedLink | None:
     """Parse a single URL into a ParsedLink if it matches a known platform."""
     for platform, pattern, _template in _PATTERNS:
-        match = pattern.search(url)
+        match = pattern.match(url)
         if match:
             canonical = normalize_url(platform, match, url)
             track_id = _extract_track_id(platform, match)
